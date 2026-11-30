@@ -54,14 +54,19 @@
     const quantEl = document.getElementById("quantSelect");
     const speedEl = document.getElementById("speedRange");
     const textEl = document.getElementById("textInput");
+    const blendEl = document.getElementById("blendVoiceSelect");
     const hasWebGPU = typeof navigator !== "undefined" && !!navigator.gpu;
+    const rawText = textEl && textEl.value ? textEl.value.trim() : "";
 
     return {
       page: window.location.pathname || "/",
       voice: voiceEl ? voiceEl.value : "n/a",
+      voiceLabel: voiceEl && voiceEl.selectedOptions && voiceEl.selectedOptions[0] ? voiceEl.selectedOptions[0].textContent : "n/a",
+      blendVoice: blendEl && blendEl.value ? blendEl.value : "none",
       engine: quantEl ? quantEl.value : "n/a",
       speed: speedEl ? `${speedEl.value}x` : "n/a",
-      charLength: textEl && textEl.value ? textEl.value.trim().length : 0,
+      charLength: rawText.length,
+      textPreview: rawText ? rawText.slice(0, 180) + (rawText.length > 180 ? "..." : "") : "empty",
       webgpuAvailable: hasWebGPU ? "Yes" : "No",
       userAgent: typeof navigator !== "undefined" ? navigator.userAgent : "Unknown"
     };
@@ -761,10 +766,16 @@
       });
 
       const payload = {
-        subject: `${meta.titlePrefix} PureTTS (${selectedRating}/5 ⭐) - ${messageText.slice(0, 50)}`,
+        subject: `${meta.titlePrefix} PureTTS (${selectedRating}/5 ⭐) [${diag.voice} / ${diag.engine}] - ${messageText.slice(0, 50)}`,
         category: meta.label,
         rating: `${"⭐".repeat(selectedRating)} (${selectedRating}/5)`,
-        message: messageText
+        message: messageText,
+        active_voice: `${diag.voice} (${diag.voiceLabel})`,
+        blend_voice: diag.blendVoice,
+        synthesis_engine: diag.engine,
+        speaking_speed: diag.speed,
+        page_url: diag.page,
+        text_length: `${diag.charLength} chars`
       };
 
       if (userEmail) {
@@ -773,11 +784,7 @@
       }
 
       if (diagCheckbox.checked) {
-        payload.page = diag.page;
-        payload.voice = diag.voice;
-        payload.engine = diag.engine;
-        payload.speed = diag.speed;
-        payload.text_length = `${diag.charLength} chars`;
+        payload.text_sample = diag.textPreview;
         payload.webgpu_supported = diag.webgpuAvailable;
         payload.user_agent = diag.userAgent;
       }
@@ -878,7 +885,7 @@
         speed: diag.speed
       });
       upBtn.classList.add("voted");
-      promptEl.innerHTML = `💜 Glad it sounded great! <a href="https://buymeacoffee.com/puretts" target="_blank" rel="noopener" id="inlineBmacLink" style="display:inline-flex;align-items:center;gap:4px;background:#facc15;color:#090e1a;padding:3px 10px;border-radius:999px;font-weight:700;font-size:0.78rem;text-decoration:none;margin-left:6px;box-shadow:0 2px 8px rgba(250,204,21,0.35);">☕ Buy the Creator a Coffee</a> <a href="#" id="inlineLeaveNoteLink" style="color:#c4b5fd;text-decoration:underline;margin-left:8px;font-size:0.78rem;">or leave a comment →</a>`;
+      promptEl.innerHTML = `💜 Glad it sounded great! <a href="https://ko-fi.com/puretts" target="_blank" rel="noopener" id="inlineBmacLink" style="display:inline-flex;align-items:center;gap:4px;background:#facc15;color:#090e1a;padding:3px 10px;border-radius:999px;font-weight:700;font-size:0.78rem;text-decoration:none;margin-left:6px;box-shadow:0 2px 8px rgba(250,204,21,0.35);">☕ Buy the Creator a Coffee</a> <a href="#" id="inlineLeaveNoteLink" style="color:#c4b5fd;text-decoration:underline;margin-left:8px;font-size:0.78rem;">or leave a comment →</a>`;
       const bmacLink = bar.querySelector("#inlineBmacLink");
       if (bmacLink) {
         bmacLink.addEventListener("click", () => {
@@ -919,16 +926,17 @@
     });
 
     document.querySelectorAll(".footer-links").forEach((footerNav) => {
-      if (!footerNav.querySelector('a[href*="buymeacoffee.com"]')) {
+      if (!footerNav.querySelector('a[href*="ko-fi.com"]') && !footerNav.querySelector('a[href*="buymeacoffee.com"]')) {
         const bmacFooterLink = document.createElement("a");
-        bmacFooterLink.href = "https://buymeacoffee.com/puretts";
+        bmacFooterLink.href = "https://ko-fi.com/puretts";
         bmacFooterLink.target = "_blank";
         bmacFooterLink.rel = "noopener";
-        bmacFooterLink.textContent = "☕ Support This Project";
+        bmacFooterLink.textContent = "☕ Buy a Coffee (Ko-fi)";
         bmacFooterLink.addEventListener("click", () => {
           trackGAEvent("bmac_support_click", {
             page_type: window.location.pathname || "/",
-            placement: "footer"
+            placement: "footer",
+            provider: "kofi"
           });
         });
         footerNav.appendChild(bmacFooterLink);
