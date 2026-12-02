@@ -383,7 +383,7 @@ Paste your script, article, or study notes here, choose your preferred voice, an
       <!-- Audio Output Area -->
       <div id="audioResult" class="audio-result">
         <div class="audio-header">
-          <span>✓ Speech Generated Successfully</span>
+          <span id="audioHeaderTitle">✓ Speech Generated Successfully</span>
           <span id="audioDuration">0.0s</span>
         </div>
         <audio id="audioPlayer" controls></audio>
@@ -1158,29 +1158,38 @@ let worker = null;
 let streamPlaylist = [];
 let currentPlayingChunk = -1;
 let isStreamingMode = false;
+let awaitingNextChunk = false;
+let streamingTotalChunks = 0;
 let masterBlob = null;
+let masterUrlGlobal = null;
 let isStopping = false;
+const audioHeaderTitle = document.getElementById("audioHeaderTitle");
 audioPlayer.addEventListener("ended", () => {
 if (isStreamingMode) {
 const nextIndex = currentPlayingChunk + 1;
 if (nextIndex < streamPlaylist.length && streamPlaylist[nextIndex]) {
+awaitingNextChunk = false;
 currentPlayingChunk = nextIndex;
 audioPlayer.src = streamPlaylist[nextIndex].url;
-audioDuration.textContent = `Streaming Part ${nextIndex + 1} of ${streamPlaylist.length} ⚡`;
+const tot = streamingTotalChunks || streamPlaylist.length;
+audioDuration.textContent = `Streaming Part ${nextIndex + 1} of ${tot} ⚡`;
 audioPlayer.play().catch(err => console.log("Next chunk auto-play prevented:", err));
-} else if (masterBlob) {
+} else if (masterBlob && masterUrlGlobal) {
 isStreamingMode = false;
-const masterUrl = URL.createObjectURL(masterBlob);
-audioPlayer.src = masterUrl;
+awaitingNextChunk = false;
+audioPlayer.src = masterUrlGlobal;
+if (audioHeaderTitle) { audioHeaderTitle.textContent = "✓ Speech Generated Successfully"; audioHeaderTitle.style.color = "#6ee7b7"; }
 audioDuration.textContent = "Full audio complete ✓";
 } else {
-audioDuration.textContent = `Buffering Part ${nextIndex + 1}...`;
+awaitingNextChunk = true;
+const tot = streamingTotalChunks || "?";
+audioDuration.textContent = `⏳ Buffering Part ${nextIndex + 1} of ${tot}...`;
 }
 }
 });
 function getWorker() {
 if (worker) return worker;
-worker = new Worker("./js/tts.worker.js?v=13", { type: "module" });
+worker = new Worker("./js/tts.worker.js?v=14", { type: "module" });
 worker.onmessage = (e) => {
 if (isStopping) return;
 const { status, data, blob, srtContent, partialBlob, partialDuration, elapsed, totalDuration, chunksProcessed, totalChunks, message, percent, current, total, chunkIndex, chunkBlob, chunkDuration } = e.data;
@@ -1217,27 +1226,32 @@ total_chunks: totalChunks,
 page_type: "home"
 });
 }
+streamingTotalChunks = totalChunks || streamingTotalChunks;
 const chunkUrl = URL.createObjectURL(chunkBlob);
 streamPlaylist[chunkIndex] = { url: chunkUrl, duration: chunkDuration };
 const shouldStream = streamToggle ? streamToggle.checked : true;
-if (shouldStream) {
+if (shouldStream && totalChunks > 1) {
 const bufferedCount = streamPlaylist.filter(Boolean).length;
 const bufferReady = Boolean(streamPlaylist[0]);
 if (bufferReady && !isStreamingMode && currentPlayingChunk === -1) {
 isStreamingMode = true;
+awaitingNextChunk = false;
 currentPlayingChunk = 0;
 audioResult.style.display = "block";
+if (audioHeaderTitle) { audioHeaderTitle.textContent = `⚡ Live Preview (Generating Part 1 of ${totalChunks}...)`; audioHeaderTitle.style.color = "#fde047"; }
 audioPlayer.src = streamPlaylist[0].url;
 audioDuration.textContent = `Streaming Part 1 of ${totalChunks} ⚡`;
 statusLabel.textContent = `Streaming speech in real-time (Part 1 of ${totalChunks})...`;
 audioPlayer.play().catch(err => console.log("Streaming auto-play prevented:", err));
 } else if (isStreamingMode) {
-if (audioPlayer.paused && currentPlayingChunk >= 0 && streamPlaylist[currentPlayingChunk + 1]) {
+if (awaitingNextChunk && currentPlayingChunk >= 0 && streamPlaylist[currentPlayingChunk + 1]) {
+awaitingNextChunk = false;
 currentPlayingChunk++;
 audioPlayer.src = streamPlaylist[currentPlayingChunk].url;
 audioDuration.textContent = `Streaming Part ${currentPlayingChunk + 1} of ${totalChunks} ⚡`;
 audioPlayer.play().catch(err => console.log("Streaming playback resume prevented:", err));
 }
+if (audioHeaderTitle) { audioHeaderTitle.textContent = `⚡ Live Preview (${bufferedCount}/${totalChunks} parts ready...)`; audioHeaderTitle.style.color = "#fde047"; }
 audioDuration.textContent = `Streaming Part ${currentPlayingChunk + 1} of ${totalChunks} (${bufferedCount}/${totalChunks} buffered)`;
 }
 }
@@ -1247,7 +1261,12 @@ setBusy(false);
 masterBlob = blob;
 window.__latestSrtContent = srtContent || "";
 const masterUrl = URL.createObjectURL(blob);
+masterUrlGlobal = masterUrl;
 downloadBtn.href = masterUrl;
+downloadBtn.style.pointerEvents = "";
+downloadBtn.style.opacity = "1";
+downloadBtn.textContent = "⬇ Download .WAV Audio";
+if (audioHeaderTitle) { audioHeaderTitle.textContent = "✓ Speech Generated Successfully"; audioHeaderTitle.style.color = "#6ee7b7"; }
 const downloadSrtBtn = document.getElementById("downloadSrtBtn");
 if (downloadSrtBtn && srtContent) {
 if (isVipVerified()) {
@@ -1278,8 +1297,9 @@ page_type: "home"
 const genCount = (parseInt(sessionStorage.getItem("puretts_gen_count") || "0", 10) || 0) + 1;
 sessionStorage.setItem("puretts_gen_count", String(genCount));
 setTimeout(showGratitudeToast, genCount >= 2 ? 4000 : 12000);
-if (!isStreamingMode || audioPlayer.paused || currentPlayingChunk === -1) {
+if (!isStreamingMode || audioPlayer.paused || audioPlayer.ended || currentPlayingChunk === -1) {
 isStreamingMode = false;
+awaitingNextChunk = false;
 audioPlayer.src = masterUrl;
 audioDuration.textContent = `${totalDuration}s full audio (gapless)`;
 audioPlayer.play().catch(err => console.log("Auto-play prevented:", err));
@@ -1291,10 +1311,14 @@ progressBox.style.display = "none";
 setBusy(false);
 if (partialBlob) {
 statusLabel.textContent = `Stopped. Preserved ${partialDuration}s audio (${chunksProcessed}/${totalChunks} parts)!`;
+if (audioHeaderTitle) { audioHeaderTitle.textContent = "⏹ Partial Audio Saved"; audioHeaderTitle.style.color = "#fde047"; }
 audioDuration.textContent = `${partialDuration}s (partial)`;
 const audioUrl = URL.createObjectURL(partialBlob);
 audioPlayer.src = audioUrl;
 downloadBtn.href = audioUrl;
+downloadBtn.style.pointerEvents = "";
+downloadBtn.style.opacity = "1";
+downloadBtn.textContent = "⬇ Download .WAV Audio";
 audioResult.style.display = "block";
 audioPlayer.play().catch(err => console.log("Auto-play prevented:", err));
 } else {
@@ -1558,7 +1582,23 @@ isStopping = false;
 streamPlaylist = [];
 currentPlayingChunk = -1;
 isStreamingMode = false;
+awaitingNextChunk = false;
+streamingTotalChunks = 0;
 masterBlob = null;
+masterUrlGlobal = null;
+audioResult.style.display = "none";
+try {
+audioPlayer.pause();
+// Prime audio element inside the user tap gesture so mobile Chrome/Safari allow streaming autoplay
+audioPlayer.src = "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
+audioPlayer.play().catch(() => {});
+} catch (e) {}
+if (downloadBtn) {
+downloadBtn.removeAttribute("href");
+downloadBtn.style.pointerEvents = "none";
+downloadBtn.style.opacity = "0.55";
+downloadBtn.textContent = "⏳ Preparing Full .WAV...";
+}
 const selectedVoice = voiceSelect.value;
 const selectedQuant = quantSelect.value;
 const selectedSpeed = speedRange ? parseFloat(speedRange.value) || 1.0 : 1.0;

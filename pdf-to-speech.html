@@ -1467,7 +1467,7 @@ Upload your PDF or click "Convert PDF to Speech" below to experience natural, ex
       <!-- Audio Output Area -->
       <div id="audioResult" class="audio-result">
         <div class="audio-header">
-          <span>✓ Speech Generated Successfully</span>
+          <span id="audioHeaderTitle">✓ Speech Generated Successfully</span>
           <span id="audioDuration">0.0s</span>
         </div>
         <audio id="audioPlayer" controls></audio>
@@ -1936,30 +1936,39 @@ Upload your PDF or click "Convert PDF to Speech" below to experience natural, ex
     let streamPlaylist = [];
     let currentPlayingChunk = -1;
     let isStreamingMode = false;
+    let awaitingNextChunk = false;
+    let streamingTotalChunks = 0;
     let masterBlob = null;
+    let masterUrlGlobal = null;
+    const audioHeaderTitle = document.getElementById("audioHeaderTitle");
 
     audioPlayer.addEventListener("ended", () => {
       if (isStreamingMode) {
         const nextIndex = currentPlayingChunk + 1;
         if (nextIndex < streamPlaylist.length && streamPlaylist[nextIndex]) {
+          awaitingNextChunk = false;
           currentPlayingChunk = nextIndex;
           audioPlayer.src = streamPlaylist[nextIndex].url;
-          audioDuration.textContent = `Streaming Part ${nextIndex + 1} of ${streamPlaylist.length} ⚡`;
+          const tot = streamingTotalChunks || streamPlaylist.length;
+          audioDuration.textContent = `Streaming Part ${nextIndex + 1} of ${tot} ⚡`;
           audioPlayer.play().catch(err => console.log("Next chunk auto-play prevented:", err));
-        } else if (masterBlob) {
+        } else if (masterBlob && masterUrlGlobal) {
           isStreamingMode = false;
-          const masterUrl = URL.createObjectURL(masterBlob);
-          audioPlayer.src = masterUrl;
+          awaitingNextChunk = false;
+          audioPlayer.src = masterUrlGlobal;
+          if (audioHeaderTitle) { audioHeaderTitle.textContent = "✓ Speech Generated Successfully"; audioHeaderTitle.style.color = "#6ee7b7"; }
           audioDuration.textContent = "Full audio complete ✓";
         } else {
-          audioDuration.textContent = `Buffering Part ${nextIndex + 1}...`;
+          awaitingNextChunk = true;
+          const tot = streamingTotalChunks || "?";
+          audioDuration.textContent = `⏳ Buffering Part ${nextIndex + 1} of ${tot}...`;
         }
       }
     });
 
     function getWorker() {
       if (worker) return worker;
-      worker = new Worker("./js/tts.worker.js?v=13", { type: "module" });
+      worker = new Worker("./js/tts.worker.js?v=14", { type: "module" });
 
       worker.onmessage = (e) => {
         if (isStopping) return;
@@ -1998,29 +2007,34 @@ Upload your PDF or click "Convert PDF to Speech" below to experience natural, ex
               page_type: "pdf_to_speech"
             });
           }
+          streamingTotalChunks = totalChunks || streamingTotalChunks;
           const chunkUrl = URL.createObjectURL(chunkBlob);
           streamPlaylist[chunkIndex] = { url: chunkUrl, duration: chunkDuration };
 
           const shouldStream = streamToggle ? streamToggle.checked : true;
-          if (shouldStream) {
+          if (shouldStream && totalChunks > 1) {
             const bufferedCount = streamPlaylist.filter(Boolean).length;
             const bufferReady = Boolean(streamPlaylist[0]);
 
             if (bufferReady && !isStreamingMode && currentPlayingChunk === -1) {
               isStreamingMode = true;
+              awaitingNextChunk = false;
               currentPlayingChunk = 0;
               audioResult.style.display = "block";
+              if (audioHeaderTitle) { audioHeaderTitle.textContent = `⚡ Live Preview (Generating Part 1 of ${totalChunks}...)`; audioHeaderTitle.style.color = "#fde047"; }
               audioPlayer.src = streamPlaylist[0].url;
               audioDuration.textContent = `Streaming Part 1 of ${totalChunks} ⚡`;
               statusLabel.textContent = `Streaming speech in real-time (Part 1 of ${totalChunks})...`;
               audioPlayer.play().catch(err => console.log("Streaming auto-play prevented:", err));
             } else if (isStreamingMode) {
-              if (audioPlayer.paused && currentPlayingChunk >= 0 && streamPlaylist[currentPlayingChunk + 1]) {
+              if (awaitingNextChunk && currentPlayingChunk >= 0 && streamPlaylist[currentPlayingChunk + 1]) {
+                awaitingNextChunk = false;
                 currentPlayingChunk++;
                 audioPlayer.src = streamPlaylist[currentPlayingChunk].url;
                 audioDuration.textContent = `Streaming Part ${currentPlayingChunk + 1} of ${totalChunks} ⚡`;
                 audioPlayer.play().catch(err => console.log("Streaming playback resume prevented:", err));
               }
+              if (audioHeaderTitle) { audioHeaderTitle.textContent = `⚡ Live Preview (${bufferedCount}/${totalChunks} parts ready...)`; audioHeaderTitle.style.color = "#fde047"; }
               audioDuration.textContent = `Streaming Part ${currentPlayingChunk + 1} of ${totalChunks} (${bufferedCount}/${totalChunks} buffered)`;
             }
           }
@@ -2030,7 +2044,12 @@ Upload your PDF or click "Convert PDF to Speech" below to experience natural, ex
           masterBlob = blob;
           window.__latestSrtContent = srtContent || "";
           const masterUrl = URL.createObjectURL(blob);
+          masterUrlGlobal = masterUrl;
           downloadBtn.href = masterUrl;
+          downloadBtn.style.pointerEvents = "";
+          downloadBtn.style.opacity = "1";
+          downloadBtn.textContent = "⬇ Download .WAV Audio";
+          if (audioHeaderTitle) { audioHeaderTitle.textContent = "✓ Speech Generated Successfully"; audioHeaderTitle.style.color = "#6ee7b7"; }
           const downloadSrtBtn = document.getElementById("downloadSrtBtn");
           if (downloadSrtBtn && srtContent) {
             if (isVipVerified()) {
@@ -2064,8 +2083,9 @@ Upload your PDF or click "Convert PDF to Speech" below to experience natural, ex
           sessionStorage.setItem("puretts_gen_count", String(genCount));
           setTimeout(showGratitudeToast, genCount >= 2 ? 4000 : 12000);
 
-          if (!isStreamingMode || audioPlayer.paused || currentPlayingChunk === -1) {
+          if (!isStreamingMode || audioPlayer.paused || audioPlayer.ended || currentPlayingChunk === -1) {
             isStreamingMode = false;
+            awaitingNextChunk = false;
             audioPlayer.src = masterUrl;
             audioDuration.textContent = `${totalDuration}s full audio (gapless)`;
             audioPlayer.play().catch(err => console.log("Auto-play prevented:", err));
@@ -2361,7 +2381,22 @@ The Recipient agrees that all proprietary information, algorithms, and source ma
       streamPlaylist = [];
       currentPlayingChunk = -1;
       isStreamingMode = false;
+      awaitingNextChunk = false;
+      streamingTotalChunks = 0;
       masterBlob = null;
+      masterUrlGlobal = null;
+      audioResult.style.display = "none";
+      try {
+        audioPlayer.pause();
+        audioPlayer.src = "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
+        audioPlayer.play().catch(() => {});
+      } catch (e) {}
+      if (downloadBtn) {
+        downloadBtn.removeAttribute("href");
+        downloadBtn.style.pointerEvents = "none";
+        downloadBtn.style.opacity = "0.55";
+        downloadBtn.textContent = "⏳ Preparing Full .WAV...";
+      }
 
       const selectedVoice = voiceSelect.value;
       const selectedQuant = quantSelect.value;

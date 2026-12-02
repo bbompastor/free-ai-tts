@@ -3035,6 +3035,20 @@ function chunkText(text, maxChars = 240, firstChunkMaxChars = maxChars) {
 
       const activeLimit = chunks.length === 0 ? firstChunkMaxChars : maxChars;
 
+      // Prevent flushing a tiny 1-2 word greeting/heading (e.g. "Olá!", "Hello!") as a lonely Chunk 0
+      if (chunks.length === 0 && current && current.length < 35) {
+        const combinedFirst = (current + " " + sentence).trim();
+        const expandedFirstLimit = Math.max(firstChunkMaxChars, 145);
+        if (combinedFirst.length <= expandedFirstLimit) {
+          current = combinedFirst;
+          continue;
+        } else {
+          // Carry the short opener into clause splitting so Chunk 0 is a natural opening phrase
+          sentence = combinedFirst;
+          current = "";
+        }
+      }
+
       if (current && (current + " " + sentence).trim().length <= activeLimit) {
         current = current + " " + sentence;
       } else if (!current && sentence.length <= activeLimit) {
@@ -3052,7 +3066,9 @@ function chunkText(text, maxChars = 240, firstChunkMaxChars = maxChars) {
             clause = clause.trim();
             if (!clause) continue;
             const subLimit = chunks.length === 0 ? firstChunkMaxChars : maxChars;
-            if (sub && (sub + " " + clause).trim().length <= subLimit) {
+            if (chunks.length === 0 && sub && sub.length < 35 && (sub + " " + clause).trim().length <= Math.max(subLimit, 145)) {
+              sub = sub + " " + clause;
+            } else if (sub && (sub + " " + clause).trim().length <= subLimit) {
               sub = sub + " " + clause;
             } else if (!sub && clause.length <= subLimit) {
               sub = clause;
@@ -3085,7 +3101,13 @@ function chunkText(text, maxChars = 240, firstChunkMaxChars = maxChars) {
     if (current) chunks.push(current);
   }
 
-  return chunks.filter(c => c.trim().length > 0);
+  const finalChunks = chunks.filter(c => c.trim().length > 0);
+  // Final guard: never leave an ultra-short (<30 char) first chunk stranded when chunk 1 fits cleanly
+  if (finalChunks.length >= 2 && finalChunks[0].length < 30 && (finalChunks[0].length + 1 + finalChunks[1].length) <= Math.max(maxChars, 160)) {
+    finalChunks[0] = finalChunks[0] + " " + finalChunks[1];
+    finalChunks.splice(1, 1);
+  }
+  return finalChunks;
 }
 
 /**
