@@ -1915,53 +1915,506 @@ function phonemizeUrduWord(rawWord) {
 }
 
 /**
- * Arabic (ar-SA) Arabic script & Arabizi/Romanized word-to-IPA G2P engine.
+ * Modern Standard Arabic (ar-SA) G2P engine for Kokoro-82M (114-token IPA vocabulary).
+ * Features:
+ *  - Definite article (الـ) + proclitics (والـ، فالـ، بالـ، كالـ، للـ) with full Sun Letter assimilation (الشمسية)
+ *  - Context-aware glide vs. long-vowel disambiguation for و (w / aw / uː) and ي (j / aj / iː)
+ *  - 12 MSA morphological pattern vocalizers (musta-, ista-, muta-, mafʕuːl, tafʕiːl, mafʕal, ʔifʕaːl, ʔafʕaːl, faʕiːl, faːʕil, faʕaːl, faʕl)
+ *  - Full Tashkeel diacritic support (َ ِ ُ ْ ّ ً ٍ ٌ) + emphatic vowel backing (a -> ɑ near ص ض ط ظ ق)
+ *  - Uses native Kokoro IPA tokens: q, x, ʁ, r, ʔ, θ, ð, ʃ, ʤ, ɑ, ɪ, ʊ, ː, ˈ
  */
-const AR_CHAR_MAP = {
-  "ا": "aː", "أ": "ˈa", "إ": "ˈɪ", "آ": "ˈaː", "ء": "ʔ", "ؤ": "ʔʊ", "ئ": "ʔɪ",
-  "ب": "b", "ت": "t", "ث": "θ", "ج": "ʤ", "ح": "ħ", "خ": "x",
-  "د": "d", "ذ": "ð", "ر": "ɾ", "ز": "z", "س": "s", "ش": "ʃ",
-  "ص": "sˤ", "ض": "dˤ", "ط": "tˤ", "ظ": "ðˤ", "ع": "ʕ", "غ": "ɣ",
+const AR_SUN_LETTERS = new Set(["ت", "ث", "د", "ذ", "ر", "ز", "س", "ش", "ص", "ض", "ط", "ظ", "ل", "ن"]);
+const AR_EMPHATIC_LETTERS = new Set(["ص", "ض", "ط", "ظ", "ق"]);
+const AR_DIACRITICS_RE = /[\u064B-\u065F\u0670]/g;
+const AR_IS_DIACRITIC = (c) => Boolean(c) && /[\u064B-\u065F\u0670]/.test(c);
+
+const AR_CONS_IPA = {
+  "ب": "b", "ت": "t", "ث": "θ", "ج": "ʤ", "ح": "h", "خ": "x",
+  "د": "d", "ذ": "ð", "ر": "r", "ز": "z", "س": "s", "ش": "ʃ",
+  "ص": "s", "ض": "d", "ط": "t", "ظ": "ð", "ع": "ʔ", "غ": "ʁ",
   "ف": "f", "ق": "q", "ك": "k", "ل": "l", "م": "m", "ن": "n",
-  "ه": "h", "ة": "a", "و": "uː", "ي": "iː", "ى": "aː",
-  "َ": "a", "ِ": "ɪ", "ُ": "ʊ", "ً": "an", "ٍ": "ɪn", "ٌ": "ʊn", "ّ": "ː", "ْ": ""
+  "ه": "h", "ء": "ʔ", "أ": "ʔ", "إ": "ʔ", "ؤ": "ʔ", "ئ": "ʔ",
+  "و": "w", "ي": "j"
 };
 
 const AR_LEXICON = {
-  "مرحبا": "mˈaɾħaban", "أهلا": "ˈahlan", "وسهلا": "wasˈahlan", "بكم": "bˈɪkʊm",
-  "في": "fˈiː", "هذا": "hˈaːðaː", "هو": "hˈʊwa", "من": "mˈɪn", "على": "ʕˈalaː",
-  "إلى": "ˈɪlaː", "كل": "kˈʊll", "مجاني": "maʤʤˈaːniː", "بالكامل": "bɪlkˈaːmɪl",
-  "شكرا": "ʃˈʊkɾan", "السلام": "assalˈaːm", "عليكم": "ʕalˈajkʊm"
+  // Core function words, pronouns, prepositions, particles
+  "في": "fiː", "من": "mɪn", "إلى": "ʔɪlaː", "الى": "ʔɪlaː", "على": "ʔalaː", "عن": "ʔan",
+  "مع": "maʔa", "هذا": "haːðaː", "هذه": "haːðɪhi", "ذلك": "ðaːlɪka", "تلك": "tɪlka",
+  "هؤلاء": "haːʔʊlaːʔ", "الذي": "allaðiː", "التي": "allatiː", "الذين": "allaðiːna",
+  "هو": "hʊwa", "هي": "hɪja", "هم": "hʊm", "نحن": "nahnʊ", "أنت": "ʔanta", "انا": "ʔanaː", "أنا": "ʔanaː",
+  "كان": "kaːna", "كانت": "kaːnat", "يكون": "jakuːn", "تكون": "takuːn", "ليس": "lajsa", "ليست": "lajsat",
+  "كل": "kʊll", "بعض": "baʔd", "غير": "ʁajr", "بين": "bajna", "تحت": "tahta", "تحته": "tahtah", "تحتها": "tahtahaː",
+  "فوق": "fawqa", "حول": "hawla", "قبل": "qɑbla", "بعد": "baʔda", "منذ": "mʊnðu", "حتى": "hattaː",
+  "ثم": "θʊmma", "أو": "ʔaw", "او": "ʔaw", "أم": "ʔam", "لكن": "laːkɪn", "لأن": "lɪʔanna", "أن": "ʔan", "إن": "ʔɪnna",
+  "إذا": "ʔɪðaː", "اذا": "ʔɪðaː", "عندما": "ʔɪndamaː", "عند": "ʔɪnda", "كيف": "kajfa", "لماذا": "lɪmaːðaː",
+  "متى": "mataː", "أين": "ʔajna", "ماذا": "maːðaː", "ما": "maː", "لا": "laː", "لم": "lam", "لن": "lan",
+  "قد": "qɑd", "سوف": "sawfa", "هنا": "hʊnaː", "هناك": "hʊnaːk", "الآن": "alʔaːn", "الان": "alʔaːn",
+  "فيه": "fiːh", "فيها": "fiːhaː", "منه": "mɪnhʊ", "منها": "mɪnhaː", "به": "bɪhi", "بها": "bɪhaː", "له": "lahʊ", "لها": "lahaː",
+  "بكم": "bɪkʊm", "بك": "bɪka", "لك": "laka", "لكم": "lakʊm", "معك": "maʔaka", "عليكم": "ʔalajkʊm",
+  // Greetings & PureTTS / studio terms
+  "مرحبا": "marhaban", "أهلا": "ʔahlan", "اهلا": "ʔahlan", "وسهلا": "wasahlan", "شكرا": "ʃʊkran",
+  "السلام": "assalaːm", "السلامة": "assalaːma", "استوديو": "ʔʊstuːdjoː", "تحويل": "tahwiːl",
+  "النص": "annɑss", "كلام": "kalaːm", "مجاني": "maʤʤaːniː", "بالكامل": "bɪlkaːmɪl",
+  "يعمل": "jaʔmal", "مباشرة": "mʊbaːʃaratan", "داخل": "daːxɪl", "المتصفح": "almʊtasɑffɪh",
+  "الخاص": "alxɑːss", "بخصوصية": "bɪxʊsʊːsɪjja", "تامة": "taːmma", "صوت": "sɑwt", "أصوات": "ʔaswɑːt",
+  // High-frequency everyday, educational, & technical MSA words
+  "شيء": "ʃajʔ", "أشياء": "ʔaʃjaːʔ", "يوم": "jawm", "اليوم": "aljawm", "غد": "ʁad", "الغد": "alʁad", "أمس": "ʔams",
+  "وقت": "waqt", "سنة": "sana", "عالم": "ʔaːlam", "إنسان": "ʔɪnsaːn", "شخص": "ʃaxs", "حياة": "hajaːh", "الحياة": "alhajaːh",
+  "ماء": "maːʔ", "مياه": "mɪjaːh", "المياه": "almɪjaːh", "هواء": "hawaːʔ", "هوائي": "hawaːʔiː",
+  "طعام": "tɑʔaːm", "الطعام": "attɑʔaːm", "طاقة": "tɑːqɑ", "نوم": "nawm", "النوم": "annawm",
+  "عيش": "ʔajʃ", "معيشة": "maʔiːʃa", "المعيشة": "almaʔiːʃa", "بناء": "bɪnaːʔ", "تبني": "tabniː", "يبني": "jabniː",
+  "منزل": "manzɪl", "بيت": "bajt", "ملجأ": "malʤaʔ", "ملاجئ": "malaːʤɪʔ", "الملاجئ": "almalaːʤɪʔ",
+  "نووي": "nawawiː", "عادي": "ʔaːdiː", "فراغ": "farɑːʁ", "موجود": "mawʤuːd",
+  "تصور": "tasɑwwʊr", "تعليم": "taʔliːm", "تعليمي": "taʔliːmiː", "مخطط": "mʊxɑttɑt", "تخطيط": "tɑxtiːt",
+  "قطع": "qɑtʔ", "مقطع": "maqtɑʔ", "مقطعي": "maqtɑʔiː", "حجم": "haʤm", "مستقبل": "mʊstaqbal", "مستقبلي": "mʊstaqbaliː",
+  "يبدأ": "jabdaʔ", "تبدأ": "tabdaʔ", "حفر": "hafr", "أساس": "ʔasaːs", "اساس": "ʔasaːs",
+  "مسلح": "mʊsallah", "مسلحة": "mʊsallaha", "مفاهيم": "mafaːhiːm", "مفاهيمي": "mafaːhiːmiː", "مفهوم": "mafhuːm",
+  "متحكم": "mʊtahakkam", "إزالة": "ʔɪzaːla", "تربة": "tʊrba", "التربة": "attʊrba",
+  "جدار": "ʤɪdaːr", "جدران": "ʤʊdraːn", "خرسانة": "xarasɑːna", "خرسانية": "xarasɑːnɪjja",
+  "متطبقة": "mʊtatɑbbɪqɑ", "مدخل": "madxal", "ثقيل": "θaqiːl", "باب": "baːb", "أبواب": "ʔabwaːb",
+  "محكم": "mʊhkam", "محكمة": "mʊhkama", "تشكل": "tʊʃakkɪl", "غلاف": "ʁɪlaːf", "واقي": "wɑːqiː", "واقية": "wɑːqɪja",
+  "بنية": "bɪnja", "لوح": "lawh", "سقف": "saqf", "دعم": "daʔm", "مفلتر": "mʊfaltar", "مستقل": "mʊstaqɪll", "مستقلة": "mʊstaqɪlla",
+  "إضاءة": "ʔɪdɑːʔa", "أضواء": "ʔadwɑːʔ", "الأضواء": "alʔadwɑːʔ", "مساحة": "mɪsaːha", "ترشيح": "tarʃiːh", "تهوية": "tahwɪja",
+  "تخزين": "taxziːn", "طوارئ": "tɑwaːrɪʔ", "منطقة": "mɪntɑqɑ", "مناطق": "manaːtɪq",
+  "مشتعل": "mʊʃtaʔɪl", "مشتعلة": "mʊʃtaʔɪla", "جاهز": "ʤaːhɪz", "ناحية": "naːhɪja", "قفل": "qʊfl",
+  "استعد": "ʔɪstaʔɪdd", "احم": "ʔɪhmɪ", "ذكي": "ðakiː", "الذكي": "aððakiː",
+  "حقيقي": "haqiːqiː", "حقيقية": "haqiːqɪjja", "تتطلب": "tatatɑllab", "يتطلب": "jatatɑllab",
+  "مهندس": "mʊhandɪs", "مهندسين": "mʊhandɪsiːn", "مهندسون": "mʊhandɪsuːn",
+  "إنشائي": "ʔɪnʃaːʔiː", "إنشائيين": "ʔɪnʃaːʔɪjjiːn", "مرخص": "mʊrɑxxɑs", "مرخصين": "mʊrɑxxɑsiːn",
+  "متخصص": "mʊtaxɑssɪs", "متخصصين": "mʊtaxɑssɪsiːn", "حماية": "hɪmaːja", "إشعاع": "ʔɪʃʔaːʔ", "الإشعاع": "alʔɪʃʔaːʔ",
+  "ترخيص": "tarxiːs", "تراخيص": "taraːxiːs", "تصميم": "tɑsmiːm", "احترافي": "ʔɪhtɪraːfiː",
+  "جديد": "ʤadiːd", "قديم": "qadiːm", "كبير": "kabiːr", "صغير": "sɑʁiːr", "سريع": "sariːʔ",
+  "كثير": "kaθiːr", "قليل": "qaliːl", "جيد": "ʤajjɪd", "ممتاز": "mʊmtaːz", "مهم": "mʊhɪmm", "ضروري": "dɑruːriː",
+  "معلومات": "maʔluːmaːt", "تكنولوجيا": "tɪknuːluːʤjaː", "ذكاء": "ðakaːʔ", "اصطناعي": "ʔɪstɪnaːʔiː",
+  "نسبة": "nɪsba", "بالمئة": "bɪlmɪʔa", "مئة": "mɪʔa", "أوسط": "ʔawsɑt", "شرق": "ʃarq", "غرب": "ʁarb"
 };
 
-function phonemizeArabicWord(rawWord) {
-  const w = rawWord.trim();
-  if (!w) return "";
-  if (AR_LEXICON[w]) return AR_LEXICON[w];
-  if (/^[a-z0-9'-]+$/i.test(w)) return w.toLowerCase();
+function numberToArabicIPA(n) {
+  if (!Number.isFinite(n) || n < 0) return "";
+  const units = ["sɪfr", "waːhɪd", "ʔɪθnaːn", "θalaːθa", "ʔarbaʔa", "xamsa", "sɪtta", "sabʔa", "θamaːnɪja", "tɪsʔa"];
+  const teens = ["ʔaʃara", "ʔahada ʔaʃar", "ʔɪθnaː ʔaʃar", "θalaːθata ʔaʃar", "ʔarbaʔata ʔaʃar", "xamsata ʔaʃar", "sɪttata ʔaʃar", "sabʔata ʔaʃar", "θamaːnɪjata ʔaʃar", "tɪsʔata ʔaʃar"];
+  const tens = ["", "", "ʔɪʃruːn", "θalaːθuːn", "ʔarbaʔuːn", "xamsuːn", "sɪttuːn", "sabʔuːn", "θamaːnuːn", "tɪsʔuːn"];
+  if (n < 10) return units[n];
+  if (n < 20) return teens[n - 10];
+  if (n < 100) {
+    const t = Math.floor(n / 10);
+    const u = n % 10;
+    return u === 0 ? tens[t] : `${units[u]} wa ${tens[t]}`;
+  }
+  if (n === 100) return "mɪʔa";
+  if (n === 200) return "mɪʔataːn";
+  if (n < 1000) {
+    const h = Math.floor(n / 100);
+    const rem = n % 100;
+    const hStr = h === 1 ? "mɪʔa" : (h === 2 ? "mɪʔataːn" : `${units[h]} mɪʔa`);
+    return rem === 0 ? hStr : `${hStr} wa ${numberToArabicIPA(rem)}`;
+  }
+  if (n === 1000) return "ʔalf";
+  if (n < 10000) {
+    const th = Math.floor(n / 1000);
+    const rem = n % 1000;
+    const thStr = th === 1 ? "ʔalf" : (th === 2 ? "ʔalfaːn" : `${units[th]} ʔaːlaːf`);
+    return rem === 0 ? thStr : `${thStr} wa ${numberToArabicIPA(rem)}`;
+  }
+  return String(n);
+}
 
-  const chars = Array.from(w);
+/**
+ * Places a single primary Arabic stress marker (ˈ) following MSA syllable weight rules:
+ *  - Heavy final syllable (VːC or VCC) takes stress
+ *  - Otherwise penultimate vowel takes stress (or first vowel for 1–2 syllable words)
+ */
+function applyArabicStress(ipa, minStressIndex = 0) {
+  if (!ipa) return "";
+  const clean = ipa.replace(/ˈ/g, "");
+  // Find all vowel nucleus positions (aː, ɑː, iː, uː, a, ɑ, ɪ, ʊ, i, u)
+  const nuclei = [];
+  const vRe = /(?:[aɑiu]ː|[aɑɪʊiu])/g;
+  let m;
+  while ((m = vRe.exec(clean)) !== null) {
+    nuclei.push({ index: m.index, len: m[0].length, isLong: m[0].includes("ː") });
+  }
+  if (nuclei.length === 0) return clean;
+  const stemNuclei = nuclei.filter(n => n.index >= minStressIndex);
+  const pool = stemNuclei.length > 0 ? stemNuclei : nuclei;
+  let targetIdx = 0;
+  if (pool.length === 1) {
+    targetIdx = 0;
+  } else {
+    const last = pool[pool.length - 1];
+    const afterLast = clean.slice(last.index + last.len);
+    // Heavy final (long vowel + consonant, or short vowel + 2 consonants)
+    if ((last.isLong && afterLast.length >= 1) || afterLast.length >= 2) {
+      targetIdx = pool.length - 1;
+    } else {
+      targetIdx = pool.length - 2;
+    }
+  }
+  const pos = pool[targetIdx].index;
+  return clean.slice(0, pos) + "ˈ" + clean.slice(pos);
+}
+
+/**
+ * Phonemizes an Arabic stem (already stripped of proclitics/الـ) with Tashkeel awareness,
+ * morphological pattern matching, و/ي disambiguation, and emphatic vowel backing.
+ */
+function phonemizeArabicStem(stemWithDiacritics) {
+  const bare = stemWithDiacritics.replace(AR_DIACRITICS_RE, "");
+  if (!bare) return "";
+
+  const hasExplicitVowels = /[ًٌٍَُِْ]/.test(stemWithDiacritics);
+  if (!hasExplicitVowels && AR_LEXICON[bare]) {
+    return AR_LEXICON[bare];
+  }
+
+  // Helper: map single Arabic consonant letter to Kokoro IPA
+  const mapC = (ch) => AR_CONS_IPA[ch] || "";
+  const shortA = (c1, c2) => (AR_EMPHATIC_LETTERS.has(c1) || AR_EMPHATIC_LETTERS.has(c2)) ? "ɑ" : "a";
+
+  // Morphological pattern matcher for unvocalized MSA words
+  if (!hasExplicitVowels) {
+    // 1. Suffix handling for regular feminine -ية (-ɪjja / -ɪja) and sound plurals (-يـن, -ون, -ات)
+    if (bare.length >= 5 && bare.endsWith("ية")) {
+      const rootPart = bare.slice(0, -2);
+      if (AR_LEXICON[rootPart]) {
+        return AR_LEXICON[rootPart].replace(/[aɑɪʊi]$/, "") + "ɪjja";
+      }
+    }
+    if (bare.length >= 5 && bare.endsWith("ين")) {
+      const rootPart = bare.slice(0, -2);
+      if (AR_LEXICON[rootPart]) return AR_LEXICON[rootPart] + "iːn";
+    }
+    if (bare.length >= 5 && bare.endsWith("ون")) {
+      const rootPart = bare.slice(0, -2);
+      if (AR_LEXICON[rootPart]) return AR_LEXICON[rootPart] + "uːn";
+    }
+    if (bare.length >= 5 && bare.endsWith("ات")) {
+      const rootPart = bare.slice(0, -2);
+      if (AR_LEXICON[rootPart]) return AR_LEXICON[rootPart].replace(/[aɑ]$/, "") + "aːt";
+    }
+
+    // 2. Form X participle: مستـ (musta- + rest)
+    if (bare.length >= 5 && bare.startsWith("مست")) {
+      return "mʊsta" + phonemizeArabicStem(bare.slice(3));
+    }
+    // 3. Form X verb/noun: استـ (ʔɪsta- + rest)
+    if (bare.length >= 5 && bare.startsWith("است")) {
+      return "ʔɪsta" + phonemizeArabicStem(bare.slice(3));
+    }
+    // 4. Form V/VI participle: متـ (muta- + rest)
+    if (bare.length >= 5 && bare.startsWith("مت")) {
+      return "mʊta" + phonemizeArabicStem(bare.slice(2));
+    }
+    // 5. Passive participle mafʕuːl: م + C1 + C2 + و + C3 (+ optional ة/ي)
+    if (bare.length === 5 && bare[0] === "م" && bare[3] === "و" && bare[1] !== "ا" && bare[2] !== "ا") {
+      return `m${shortA("م", bare[1])}${mapC(bare[1])}${mapC(bare[2])}uː${mapC(bare[4])}`;
+    }
+    // 6. Form II verbal noun tafʕiːl: ت + C1 + C2 + ي + C3 (+ optional ة/ي)
+    if (bare.length === 5 && bare[0] === "ت" && bare[3] === "ي" && bare[1] !== "ا" && bare[2] !== "ا") {
+      return `t${shortA("ت", bare[1])}${mapC(bare[1])}${mapC(bare[2])}iː${mapC(bare[4])}`;
+    }
+    // 7. Form IV verbal noun ʔifʕaːl: إ + C1 + C2 + ا + C3
+    if (bare.length === 5 && bare[0] === "إ" && bare[3] === "ا") {
+      return `ʔɪ${mapC(bare[1])}${mapC(bare[2])}${shortA(bare[2], bare[4])}ː${mapC(bare[4])}`;
+    }
+    // 8. Broken plural ʔafʕaːl: أ + C1 + C2 + ا + C3
+    if (bare.length === 5 && bare[0] === "أ" && bare[3] === "ا") {
+      return `ʔ${shortA("أ", bare[1])}${mapC(bare[1])}${mapC(bare[2])}${shortA(bare[2], bare[4])}ː${mapC(bare[4])}`;
+    }
+    // 9. 4-letter mafʕal / mufʕal noun: م + C1 + C2 + C3 (no long vowels)
+    if (bare.length === 4 && bare[0] === "م" && !/[اويىة]/.test(bare.slice(1))) {
+      return `m${shortA("م", bare[1])}${mapC(bare[1])}${mapC(bare[2])}${shortA(bare[2], bare[3])}${mapC(bare[3])}`;
+    }
+    // 10. 4-letter faʕiːl adjective: C1 + C2 + ي + C3
+    if (bare.length === 4 && bare[2] === "ي" && !/[اويى]/.test(bare[0] + bare[1])) {
+      return `${mapC(bare[0])}${shortA(bare[0], bare[1])}${mapC(bare[1])}iː${mapC(bare[3])}`;
+    }
+    // 11. 4-letter faːʕil participle: C1 + ا + C2 + C3
+    if (bare.length === 4 && bare[1] === "ا" && !/[اويىة]/.test(bare[2] + bare[3])) {
+      return `${mapC(bare[0])}${shortA(bare[0], bare[2])}ː${mapC(bare[2])}ɪ${mapC(bare[3])}`;
+    }
+    // 12. 4-letter faʕaːl noun: C1 + C2 + ا + C3
+    if (bare.length === 4 && bare[2] === "ا" && !/[اويى]/.test(bare[0] + bare[1])) {
+      return `${mapC(bare[0])}${shortA(bare[0], bare[1])}${mapC(bare[1])}${shortA(bare[1], bare[3])}ː${mapC(bare[3])}`;
+    }
+    // 13. 3-letter root faʕl / fawʕ / fajʕ (e.g. حفر، حجم، سقف، دعم، لوح، نوم، يوم، بيت)
+    if (bare.length === 3 && !/[اأإآىة]/.test(bare)) {
+      const c0 = bare[0], c1 = bare[1], c2 = bare[2];
+      return `${mapC(c0)}${shortA(c0, c1)}${mapC(c1)}${mapC(c2)}`;
+    }
+  }
+
+  // Context-aware letter-by-letter G2P engine (handles both vocalized & unvocalized stems)
+  // First group each base letter with its attached diacritics
+  const units = [];
+  for (const ch of Array.from(stemWithDiacritics)) {
+    if (AR_IS_DIACRITIC(ch)) {
+      if (units.length > 0) units[units.length - 1].diac += ch;
+    } else {
+      units.push({ ch, diac: "" });
+    }
+  }
+
   let ipa = "";
-  for (let i = 0; i < chars.length; i++) {
-    const c = chars[i];
-    const next = i + 1 < chars.length ? chars[i + 1] : "";
-    const mapped = AR_CHAR_MAP[c];
-    if (mapped !== undefined) {
-      ipa += mapped;
-      const isCons = !/^[aɪʊuːiː]+$/.test(mapped) && mapped !== "";
-      const nextMapped = AR_CHAR_MAP[next] || "";
-      const nextIsVowel = /^[aɪʊuːiː]/.test(nextMapped);
-      if (isCons && !nextIsVowel && i < chars.length - 1 && next !== "ّ" && next !== "ْ") {
-        ipa += "a";
+  let consSinceVowel = 0;
+
+  for (let i = 0; i < units.length; i++) {
+    const { ch, diac } = units[i];
+    const prevCh = i > 0 ? units[i - 1].ch : "";
+    const prevDiac = i > 0 ? units[i - 1].diac : "";
+    const nextCh = i + 1 < units.length ? units[i + 1].ch : "";
+    const nextDiac = i + 1 < units.length ? units[i + 1].diac : "";
+    const hasShadda = diac.includes("ّ");
+    const hasSukun = diac.includes("ْ");
+    const isEmph = AR_EMPHATIC_LETTERS.has(ch) || AR_EMPHATIC_LETTERS.has(prevCh);
+    const aVow = isEmph ? "ɑ" : "a";
+
+    // Explicit short vowel from Tashkeel diacritics
+    let explicitVow = "";
+    if (diac.includes("َ")) explicitVow = aVow;
+    else if (diac.includes("ِ")) explicitVow = "ɪ";
+    else if (diac.includes("ُ")) explicitVow = "ʊ";
+    else if (diac.includes("ً")) explicitVow = "an";
+    else if (diac.includes("ٍ")) explicitVow = "ɪn";
+    else if (diac.includes("ٌ")) explicitVow = "ʊn";
+
+    // Alif forms
+    if (ch === "ا" || ch === "ى") {
+      if (i === 0) {
+        ipa += explicitVow ? `ʔ${explicitVow}` : "ʔɪ";
+      } else {
+        ipa += `${aVow}ː`;
+      }
+      consSinceVowel = 0;
+      continue;
+    }
+    if (ch === "آ") {
+      ipa += "ʔaː";
+      consSinceVowel = 0;
+      continue;
+    }
+    if (ch === "أ") {
+      if (i === 0) {
+        ipa += explicitVow ? `ʔ${explicitVow}` : "ʔa";
+        consSinceVowel = 0;
+      } else {
+        ipa += "ʔ" + explicitVow;
+        consSinceVowel = explicitVow ? 0 : consSinceVowel + 1;
+      }
+      continue;
+    }
+    if (ch === "إ") {
+      ipa += explicitVow ? `ʔ${explicitVow}` : "ʔɪ";
+      consSinceVowel = 0;
+      continue;
+    }
+    if (ch === "ة") {
+      // Taa Marbuta: silent/a at pause (or "h" after long alif as in حياة -> hajaːh)
+      if (prevCh === "ا") {
+        ipa += "h";
+      } else if (i === units.length - 1) {
+        ipa += isEmph ? "ɑ" : "a";
+      } else {
+        ipa += "t" + (explicitVow || "");
+      }
+      consSinceVowel = 0;
+      continue;
+    }
+    if (ch === "ئ" || ch === "ؤ" || ch === "ء") {
+      ipa += "ʔ";
+      if (explicitVow) {
+        ipa += explicitVow;
+        consSinceVowel = 0;
+      } else if (ch === "ئ" && i < units.length - 1 && nextCh !== "ي" && nextCh !== "ا") {
+        ipa += "ɪ";
+        consSinceVowel = 0;
+      } else {
+        consSinceVowel++;
+      }
+      continue;
+    }
+
+    // Context-sensitive و (consonant w vs. long vowel uː)
+    if (ch === "و") {
+      const nextIsLongVowel = nextCh === "ا" || nextCh === "ي" || nextCh === "و" || nextCh === "ى" || nextCh === "ة";
+      const prevWasLongOrInit = i === 0 || prevCh === "ا" || prevCh === "أ" || prevCh === "إ" || prevDiac.includes("َ");
+      const actAsConsonant = hasShadda || Boolean(explicitVow) || prevWasLongOrInit || nextIsLongVowel || hasSukun;
+      if (actAsConsonant) {
+        ipa += hasShadda ? "ww" : "w";
+        if (explicitVow) {
+          ipa += explicitVow;
+          consSinceVowel = 0;
+        } else if (!hasSukun && i < units.length - 1 && !nextIsLongVowel && nextCh !== "ء") {
+          ipa += aVow;
+          consSinceVowel = 0;
+        } else {
+          consSinceVowel++;
+        }
+      } else {
+        // Long vowel uː
+        if (ipa.endsWith("ʊ")) ipa = ipa.slice(0, -1);
+        ipa += "uː";
+        consSinceVowel = 0;
+      }
+      continue;
+    }
+
+    // Context-sensitive ي (consonant j vs. long vowel iː)
+    if (ch === "ي") {
+      const nextIsVowelLike = nextCh === "ا" || nextCh === "و" || nextCh === "ة" || nextCh === "ى";
+      const prevWasLongOrInit = i === 0 || prevCh === "ا" || prevCh === "أ" || prevCh === "إ" || prevDiac.includes("َ");
+      const actAsConsonant = hasShadda || Boolean(explicitVow) || prevWasLongOrInit || nextIsVowelLike || hasSukun;
+      if (actAsConsonant) {
+        if (nextCh === "ة" && i > 0 && !prevWasLongOrInit && !hasShadda) {
+          // -ية feminine ending -> -ɪja
+          ipa += "ɪj";
+          consSinceVowel = 1;
+        } else {
+          ipa += hasShadda ? "jj" : "j";
+          if (explicitVow) {
+            ipa += explicitVow;
+            consSinceVowel = 0;
+          } else if (!hasSukun && i === 0 && !nextIsVowelLike) {
+            ipa += aVow;
+            consSinceVowel = 0;
+          } else if (!hasSukun && i < units.length - 1 && !nextIsVowelLike && nextCh !== "ء" && consSinceVowel >= 1) {
+            ipa += aVow;
+            consSinceVowel = 0;
+          } else {
+            consSinceVowel++;
+          }
+        }
+      } else {
+        // Long vowel iː
+        if (ipa.endsWith("ɪ")) ipa = ipa.slice(0, -1);
+        ipa += "iː";
+        consSinceVowel = 0;
+      }
+      continue;
+    }
+
+    // Regular Arabic consonants
+    const cIpa = AR_CONS_IPA[ch];
+    if (!cIpa) continue;
+    ipa += hasShadda ? (cIpa + cIpa) : cIpa;
+    consSinceVowel++;
+
+    if (explicitVow) {
+      ipa += explicitVow;
+      consSinceVowel = 0;
+    } else if (!hasSukun && i < units.length - 1) {
+      // Determine if next unit is already a vowel carrier (ا, ى, ة, or vowel و/ي)
+      const nextIsAlifOrTa = nextCh === "ا" || nextCh === "ى" || nextCh === "ة";
+      const nextIsLongWY = (nextCh === "و" || nextCh === "ي") && !nextDiac && (i + 2 >= units.length || !/[اوىةي]/.test(units[i + 2].ch));
+      if (!nextIsAlifOrTa && !nextIsLongWY) {
+        // Arabic syllable structure: always insert a vowel after word-initial C (CV...)
+        // or to break a 2-consonant cluster before another consonant (never Ca-Ca-Ca-Ca!)
+        const isLastBeforeFinal = i === units.length - 2;
+        if (i === 0) {
+          ipa += aVow;
+          consSinceVowel = 0;
+        } else if (consSinceVowel >= 2 && !isLastBeforeFinal) {
+          ipa += aVow;
+          consSinceVowel = 0;
+        } else if (consSinceVowel >= 2 && isLastBeforeFinal && units.length >= 4) {
+          ipa += aVow;
+          consSinceVowel = 0;
+        }
       }
     }
   }
-  // Map pharyngeal/emphatic symbols to closest Kokoro vocabulary tokens
-  ipa = ipa.replace(/sˤ/g, "s").replace(/dˤ/g, "d").replace(/tˤ/g, "t").replace(/ðˤ/g, "ð").replace(/ħ/g, "h").replace(/ʕ/g, "ˈa").replace(/q/g, "k");
-  if (ipa && !ipa.includes("ˈ")) {
-    ipa = ipa.replace(/([aɪʊui])/, "ˈ$1");
-  }
+
   return ipa;
+}
+
+function phonemizeArabicWord(rawWord) {
+  const w = rawWord
+    .replace(/\u0640/g, "") // strip Tatweel/Kashida
+    .replace(/[\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, "")
+    .replace(/ٱ/g, "ا")
+    .replace(/ک/g, "ك")
+    .replace(/ی/g, "ي")
+    .trim();
+  if (!w) return "";
+  if (/^\d+$/.test(w)) return numberToArabicIPA(parseInt(w, 10));
+  if (/^[a-z0-9']+$/i.test(w)) {
+    const low = w.toLowerCase();
+    if (low === "puretts") return "pjˈʊr tiː tiː ˈes";
+    if (low === "tts") return "tiː tiː ˈes";
+    if (low === "ai") return "ˈej ˈaj";
+    return low;
+  }
+  if (/^-+$/.test(w)) return "";
+
+  const bare = w.replace(AR_DIACRITICS_RE, "");
+  const hasExplicitVowels = /[ًٌٍَُِْ]/.test(w);
+
+  // 1. Direct full-word lexicon hit
+  if (!hasExplicitVowels && AR_LEXICON[bare]) {
+    const lexVal = AR_LEXICON[bare];
+    const minIdx = /^(?:al|wal|bɪl|lɪl|ass|att|ann|aðð|aʃʃ|arr)/.test(lexVal) ? 2 : 0;
+    return applyArabicStress(lexVal, minIdx);
+  }
+
+  // 2. Proclitic + Definite article (الـ) parser with Sun Letter assimilation
+  let prefixIpa = "";
+  let stem = w;
+
+  const tryDefiniteArticle = (procliticIpa, afterAl) => {
+    const afterBare = afterAl.replace(AR_DIACRITICS_RE, "");
+    if (afterBare.length < 2) return false;
+    const firstLetter = afterBare[0];
+    if (AR_SUN_LETTERS.has(firstLetter)) {
+      const sunIpa = AR_CONS_IPA[firstLetter] || "";
+      // Assimilate ل into sun letter (e.g., التربة -> attʊrba, بالتخطيط -> bɪttɑxtiːt)
+      prefixIpa = procliticIpa + sunIpa;
+    } else {
+      prefixIpa = procliticIpa + "l";
+    }
+    stem = afterAl;
+    return true;
+  };
+
+  if (bare.startsWith("وال") && bare.length >= 5) {
+    tryDefiniteArticle("wa", w.replace(/^و[\u064B-\u065F\u0670]*ا[\u064B-\u065F\u0670]*ل[\u064B-\u065F\u0670]*/, ""));
+  } else if (bare.startsWith("فال") && bare.length >= 5) {
+    tryDefiniteArticle("fa", w.replace(/^ف[\u064B-\u065F\u0670]*ا[\u064B-\u065F\u0670]*ل[\u064B-\u065F\u0670]*/, ""));
+  } else if (bare.startsWith("بال") && bare.length >= 5) {
+    tryDefiniteArticle("bɪ", w.replace(/^ب[\u064B-\u065F\u0670]*ا[\u064B-\u065F\u0670]*ل[\u064B-\u065F\u0670]*/, ""));
+  } else if (bare.startsWith("كال") && bare.length >= 5) {
+    tryDefiniteArticle("ka", w.replace(/^ك[\u064B-\u065F\u0670]*ا[\u064B-\u065F\u0670]*ل[\u064B-\u065F\u0670]*/, ""));
+  } else if (bare.startsWith("لل") && bare.length >= 4 && bare !== "لله") {
+    tryDefiniteArticle("lɪ", w.replace(/^ل[\u064B-\u065F\u0670]*ل[\u064B-\u065F\u0670]*/, ""));
+  } else if (bare.startsWith("ال") && bare.length >= 4) {
+    tryDefiniteArticle("a", w.replace(/^ا[\u064B-\u065F\u0670]*ل[\u064B-\u065F\u0670]*/, ""));
+  } else if (bare.startsWith("و") && bare.length >= 4) {
+    // Check if leading و is the conjunction "and" (wa-) before a known word or prefix
+    const restW = w.replace(/^و[\u064B-\u065F\u0670]*/, "");
+    const restBare = restW.replace(AR_DIACRITICS_RE, "");
+    if (AR_LEXICON[restBare] || /^[أإآمتينلبسد]/.test(restBare)) {
+      prefixIpa = "wa";
+      stem = restW;
+    }
+  } else if ((bare.startsWith("ب") || bare.startsWith("ل") || bare.startsWith("ف")) && bare.length >= 4) {
+    const restW = w.slice(1).replace(/^[\u064B-\u065F\u0670]+/, "");
+    const restBare = restW.replace(AR_DIACRITICS_RE, "");
+    const isTafIil = restBare.length === 5 && restBare[0] === "ت" && restBare[3] === "ي";
+    if (AR_LEXICON[restBare] || isTafIil) {
+      prefixIpa = bare[0] === "ب" ? "bɪ" : (bare[0] === "ل" ? "lɪ" : "fa");
+      stem = restW;
+    }
+  }
+
+  let stemIpa = phonemizeArabicStem(stem);
+  // Avoid triple identical consonant when sun-letter assimilation meets an already geminated onset
+  if (prefixIpa && stemIpa && prefixIpa.slice(-1) === stemIpa[0] && stemIpa[1] === stemIpa[0]) {
+    stemIpa = stemIpa.slice(1);
+  }
+  const combined = prefixIpa + stemIpa;
+  // Filter strictly to Kokoro-82M valid phoneme characters
+  const safeIpa = combined.replace(/[^a-zɑɐɒæβɔɕçɖðʤəɚɛɜɟɡɥɨɪʝɯɰŋɳɲɴøɸθœɹɾɻʁɽʂʃʈʧʊʋʌɣɤχʎʒʔˈˌː]/g, "");
+  return applyArabicStress(safeIpa, prefixIpa.length);
 }
 
 /**
@@ -2041,8 +2494,16 @@ async function phonemizePortugueseKeepPunctuation(text, lang = "pt-PT") {
     return urOut.join(" ").replace(/\s+/g, " ").trim().normalize("NFD");
   }
   if (lang === "ar-SA") {
-    const arNorm = text.replace(/۔/g, ".").replace(/،/g, ",").replace(/؟/g, "?");
-    const arTokens = arNorm.match(/[\u0600-\u06FFA-Za-z0-9'-]+|[,;:.!?—…"«»“”]+/g) || [];
+    const arNorm = text
+      .replace(/۔/g, ".")
+      .replace(/،/g, ",")
+      .replace(/؛/g, ";")
+      .replace(/؟/g, "?")
+      .replace(/[٠-٩]/g, d => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)))
+      .replace(/[۰-۹]/g, d => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)))
+      .replace(/(\d+)\s*[%٪]/g, "$1 بالمئة")
+      .replace(/\(([^)]+)\)/g, ", $1,");
+    const arTokens = arNorm.match(/[\u0600-\u06FFA-Za-z0-9']+|[,;:.!?—…"«»“”]+/g) || [];
     const arOut = [];
     for (const tok of arTokens) {
       if (/^[,;:.!?—…"«»“”]+$/.test(tok)) {
@@ -2052,7 +2513,11 @@ async function phonemizePortugueseKeepPunctuation(text, lang = "pt-PT") {
         if (ph) arOut.push(ph);
       }
     }
-    return arOut.join(" ").replace(/\s+/g, " ").trim().normalize("NFD");
+    let finalAr = arOut.join(" ").replace(/\s+/g, " ").replace(/,\s*([.!?])$/, "$1").replace(/,\s*$/, "").trim();
+    if (finalAr && !/[.!?—…]$/.test(finalAr)) {
+      finalAr += ".";
+    }
+    return finalAr;
   }
   if (lang === "ru-RU") {
     const ruTokens = text.match(/[\u0400-\u04FFA-Za-z0-9'-]+|[,;:.!?—…"«»“”]+/g) || [];
@@ -2444,14 +2909,15 @@ function sanitizeTextForSpeech(rawText) {
     .replace(/\[\d+\]/g, "")
     .replace(/<\/?[a-zA-Z][^>]*>/g, " ")
     .replace(/[\[\]{}<>\\]/g, " ")
-    // 9. Normalize repeated punctuation (e.g. "...." -> ".", "??!" -> "?!", "--" -> " — ")
+    // 9. Normalize repeated punctuation & spaced hyphens (e.g. "...." -> ".", "??!" -> "?!", "--" / " - " -> " — ")
     .replace(/\s*--\s*/g, " — ")
+    .replace(/(\S)\s+[-–]\s+(\S)/g, "$1 — $2")
     .replace(/\.{2,}/g, ".")
     .replace(/!{2,}/g, "!")
     .replace(/\?{2,}/g, "?")
     .replace(/,{2,}/g, ",")
     // 10. Remove isolated punctuation tokens sitting alone between spaces (e.g. " / ", " - - ")
-    .replace(/(^|\s)[/\\]+(?=\s|$)/g, " ")
+    .replace(/(^|\s)[/\\-]+(?=\s|$)/g, " ")
     .replace(/[ \t]{2,}/g, " ")
     .trim();
 }
@@ -2560,7 +3026,7 @@ function chunkText(text, maxChars = 240, firstChunkMaxChars = maxChars) {
   }
 
   for (const para of rawParagraphs) {
-    const sentences = para.match(/[^.!?।。！？]+[.!?।。！？]+(\s|$)|[^.!?।。！？]+$/g) || [para];
+    const sentences = para.match(/[^.!?।。！？؟۔]+[.!?।。！？؟۔]+(\s|$)|[^.!?।。！？؟۔]+$/g) || [para];
     let current = "";
 
     for (let sentence of sentences) {
@@ -2580,7 +3046,7 @@ function chunkText(text, maxChars = 240, firstChunkMaxChars = maxChars) {
         }
         const limitAfterPush = chunks.length === 0 ? firstChunkMaxChars : maxChars;
         if (sentence.length > limitAfterPush) {
-          const clauses = sentence.match(/[^,;:—、，；：]+[,;:—、，；：]+(\s|$)|[^,;:—、，；：]+$/g) || [sentence];
+          const clauses = sentence.match(/[^,;:—、，；：،؛]+[,;:—、，；：،؛]+(\s|$)|[^,;:—、，；：،؛]+$/g) || [sentence];
           let sub = "";
           for (let clause of clauses) {
             clause = clause.trim();
