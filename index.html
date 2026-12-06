@@ -1218,7 +1218,7 @@ audioDuration.textContent = `⏳ Buffering Part ${nextIndex + 1} of ${tot}...`;
 });
 function getWorker() {
 if (worker) return worker;
-worker = new Worker("./js/tts.worker.js?v=18", { type: "module" });
+worker = new Worker("./js/tts.worker.js?v=19", { type: "module" });
 worker.onmessage = (e) => {
 if (isStopping) return;
 const { status, data, blob, srtContent, partialBlob, partialDuration, elapsed, totalDuration, chunksProcessed, totalChunks, message, percent, current, total, chunkIndex, chunkBlob, chunkDuration } = e.data;

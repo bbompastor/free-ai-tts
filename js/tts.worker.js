@@ -265,10 +265,10 @@ function numberToPortugueseIPA(n) {
  * - Non-palatalized dental stops (/t/ and /d/ before /i/ and /ɨ/)
  * - European Portuguese -ei- -> ɐj and -em/-ens -> ɐ̃j̃ / ɐ̃j̃ʃ
  */
-function phonemizePortugueseWord(rawWord) {
+function phonemizePortugueseWord(rawWord, isBrazil = false) {
   const w = rawWord.toLowerCase().trim();
   if (!w) return "";
-  if (PT_PT_LEXICON[w]) return PT_PT_LEXICON[w];
+  if (!isBrazil && PT_PT_LEXICON[w]) return PT_PT_LEXICON[w];
 
   // Numeric strings
   if (/^\d+$/.test(w)) {
@@ -280,7 +280,7 @@ function phonemizePortugueseWord(rawWord) {
     return w
       .split("-")
       .filter(Boolean)
-      .map(part => phonemizePortugueseWord(part))
+      .map(part => isBrazil ? phonemizePortugueseBrazilWord(part) : phonemizePortugueseWord(part, false))
       .join(" ");
   }
 
@@ -552,9 +552,13 @@ function phonemizePortugueseWord(rawWord) {
         ipa += `${stressMark}ɐ̃`;
       } else if (c === "a") {
         if (isStressed) {
-          // Stressed 'a' before intervocalic nasal m/n/nh is central /ɐ/ in PT-PT (e.g. "cama", "ano", "banho")
+          // Stressed 'a' before intervocalic nasal m/n/nh is central /ɐ/ in PT-PT, open /a/ or /ɐ/ in PT-BR
           const beforeNasal = (next === "m" || next === "n") && isVowelChar(next2);
           ipa += `${stressMark}${beforeNasal ? "ɐ" : "a"}`;
+        } else if (isBrazil) {
+          // In PT-BR, pretonic 'a' stays open /a/; only post-tonic word-final -a(s) softens to /ɐ/
+          const isFinalA = i === len - 1 || (i === len - 2 && next === "s");
+          ipa += isFinalA ? "ɐ" : "a";
         } else {
           ipa += "ɐ";
         }
@@ -564,12 +568,16 @@ function phonemizePortugueseWord(rawWord) {
         ipa += `${stressMark}e`;
       } else if (c === "e") {
         if (isStressed) {
-          // Stressed 'e' before palatal lh/nh/ch/j is centralized /ɐ/ in Lisbon PT-PT
-          const beforePalatal = (next === "l" && next2 === "h") || (next === "n" && next2 === "h") || next === "j" || (next === "c" && next2 === "h");
+          // Stressed 'e' before palatal lh/nh/ch/j is centralized /ɐ/ in Lisbon PT-PT, stays /e/ in PT-BR
+          const beforePalatal = !isBrazil && ((next === "l" && next2 === "h") || (next === "n" && next2 === "h") || next === "j" || (next === "c" && next2 === "h"));
           ipa += `${stressMark}${beforePalatal ? "ɐ" : "e"}`;
-        } else if (i === 0 && (next === "s" || next === "z" || next === "x")) {
+        } else if (!isBrazil && i === 0 && (next === "s" || next === "z" || next === "x")) {
           // Initial "es-", "ex-" in PT-PT is /iʃ/, /iz/ (e.g. "estúdio" -> iʃtˈudju)
           ipa += "i";
+        } else if (isBrazil) {
+          // In PT-BR, word-final unstressed -e(s) raises to /i(s)/, pretonic 'e' stays /e/
+          const isFinalE = i === len - 1 || (i === len - 2 && next === "s");
+          ipa += (isFinalE || isVowelChar(next)) ? "i" : "e";
         } else if (isVowelChar(next)) {
           ipa += "i";
         } else {
@@ -587,6 +595,10 @@ function phonemizePortugueseWord(rawWord) {
       } else if (c === "o") {
         if (isStressed) {
           ipa += `${stressMark}o`;
+        } else if (isBrazil) {
+          // In PT-BR, pretonic 'o' stays full /o/ (roteiro -> ʁotˈejɾu, tomando -> tomˈɐ̃du); only final -o(s) raises to /u/
+          const isFinalO = i === len - 1 || (i === len - 2 && next === "s");
+          ipa += isFinalO ? "u" : "o";
         } else if (i === 0 && next === "c" && next2 === "o") {
           ipa += "ɔ";
         } else {
@@ -722,13 +734,17 @@ function phonemizePortugueseBrazilWord(rawWord) {
     "com": "kˈõ", "sem": "sˈẽj̃", "bem": "bˈẽj̃", "tem": "tˈẽj̃", "também": "tɐ̃bˈẽj̃",
     "você": "vosˈe", "vocês": "vosˈes", "ele": "ˈeli", "ela": "ˈɛlɐ", "eles": "ˈelis", "elas": "ˈɛlɐs",
     "este": "ˈesʧi", "esta": "ˈɛstɐ", "isto": "ˈistu", "esse": "ˈesi", "essa": "ˈɛsɐ", "isso": "ˈisu",
-    "noite": "nˈojʧi", "tarde": "tˈaɾʤi", "hoje": "ˈoʒi", "onde": "ˈõʤi", "pode": "pˈɔʤi",
-    "brasil": "bɾazˈiw", "português": "poɾtuɡˈes", "voz": "vˈɔs", "luz": "lˈus", "paz": "pˈas", "vez": "vˈes"
+    "noite": "nˈojʧi", "tarde": "tˈaʁʤi", "hoje": "ˈoʒi", "onde": "ˈõʤi", "pode": "pˈɔʤi",
+    "não": "nˈɐ̃w̃", "são": "sˈɐ̃w̃", "estão": "estˈɐ̃w̃", "um": "ˈũ", "uma": "ˈumɐ", "muito": "mˈũj̃tu",
+    "sequestro": "sekwˈɛstɾu", "frequente": "fɾekwˈẽʧi", "cinquenta": "sĩkwˈẽtɐ", "tranquilo": "tɾɐ̃kwˈilu",
+    "consequência": "kõsekwˈẽsjɐ", "linguiça": "lĩɡwˈisɐ", "aguenta": "aɡwˈẽtɐ",
+    "brasil": "bɾazˈiw", "português": "poʁtuɡˈes", "voz": "vˈɔs", "luz": "lˈus", "paz": "pˈas", "vez": "vˈes",
+    "puretts": "pˈuɾi tˈe tˈe ˈɛsi", "tts": "tˈe tˈe ˈɛsi", "ia": "ˈi ˈa", "ai": "ˈaj"
   };
   if (brLexicon[w]) return brLexicon[w];
 
-  let ptIpa = phonemizePortugueseWord(w);
-  // Convert European Portuguese IPA features into Brazilian Portuguese IPA:
+  let ptIpa = phonemizePortugueseWord(w, true);
+  // Convert remaining European IPA conventions into natural Brazilian Portuguese IPA:
   // 1. Word-final unstressed ɨ or ɨʃ -> i / is
   ptIpa = ptIpa.replace(/ɨʃ$/g, "is").replace(/ɨ$/g, "i");
   // 2. Internal unstressed ɨ -> e
@@ -741,7 +757,9 @@ function phonemizePortugueseBrazilWord(rawWord) {
   if (!w.includes("ch") && !w.includes("x")) {
     ptIpa = ptIpa.replace(/ʃ$/g, "s").replace(/ʃ(?=[ptkf])/g, "s").replace(/ʒ(?=[bdɡvmnlr])/g, "z");
   }
-  // 6. Palatalize /t/ and /d/ before /i/, /ˈi/, /ĩ/, /ˈĩ/, /j/ -> /ʧ/ and /ʤ/
+  // 6. Smooth Brazilian coda 'r' (word-final infinitives/nouns & pre-consonantal coda) -> 'ʁ'
+  ptIpa = ptIpa.replace(/ɾ(?=$|[pbtdkɡfvszʃʒmnɲʎ])/g, "ʁ");
+  // 7. Palatalize /t/ and /d/ before /i/, /ˈi/, /ĩ/, /ˈĩ/, /j/ -> /ʧ/ and /ʤ/
   ptIpa = ptIpa
     .replace(/t(?=ˈ?[iĩj])/g, "ʧ")
     .replace(/d(?=ˈ?[iĩj])/g, "ʤ");
