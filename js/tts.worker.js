@@ -3140,28 +3140,73 @@ const SPEAKER_NAME_TO_VOICE = {
 /**
  * Parses text into an array of { text, voice } chunk items, supporting inline
  * Multi-Speaker Dialogue tags like `[Adam]: Hello!` or `Heart: Welcome back!`.
+ * Automatically unwraps hard-wrapped prose lines (e.g. Project Gutenberg 72-char lines or copied PDFs)
+ * while preserving blank-line paragraph breaks, speaker tags, bullets, and short titles/headings.
  */
 function buildChunksWithSpeakers(rawText, defaultVoice, maxChars, firstChunkMaxChars) {
-  const lines = String(rawText || "").split(/\n+/);
+  const normalizedNewlines = String(rawText || "").replace(/\r\n?/g, "\n");
+  // Split first by blank lines (true paragraph boundaries)
+  const rawBlocks = normalizedNewlines.split(/\n{2,}/);
   const segments = [];
   let activeVoice = defaultVoice || "af_heart";
 
-  for (let rawLine of lines) {
-    let line = rawLine.trim();
-    if (!line) continue;
+  const isBulletOrListLine = (s) => /^(?:[-*+•▪▸►◦‣⁃]|\d+[.)])\s+/.test(s);
+  const isAllCapsHeading = (s) => s.length >= 4 && s.length <= 90 && /[A-Z]/.test(s) && s === s.toUpperCase();
+  const endsSentence = (s) => /[.!?।。！？؟۔:]$/.test(s);
 
-    // Match "[Speaker]: text" or "Speaker: text" at start of line
-    const tagMatch = line.match(/^(?:\[([A-Za-z0-9_ -]{2,20})\]|([A-Za-z0-9_]{2,15}))\s*:\s+(.+)$/);
-    if (tagMatch) {
-      const rawSpeaker = (tagMatch[1] || tagMatch[2] || "").trim().toLowerCase();
-      if (SPEAKER_NAME_TO_VOICE[rawSpeaker]) {
-        activeVoice = SPEAKER_NAME_TO_VOICE[rawSpeaker];
-        line = tagMatch[3].trim();
+  for (const block of rawBlocks) {
+    const rawLines = block.split("\n").map(l => l.trim()).filter(Boolean);
+    if (rawLines.length === 0) continue;
+
+    let currentPara = "";
+    for (let i = 0; i < rawLines.length; i++) {
+      let line = rawLines[i];
+      let switchedSpeaker = false;
+
+      // Match "[Speaker]: text" or "Speaker: text" at start of line
+      const tagMatch = line.match(/^(?:\[([A-Za-z0-9_ -]{2,20})\]|([A-Za-z0-9_]{2,15}))\s*:\s+(.+)$/);
+      if (tagMatch) {
+        const rawSpeaker = (tagMatch[1] || tagMatch[2] || "").trim().toLowerCase();
+        if (SPEAKER_NAME_TO_VOICE[rawSpeaker]) {
+          if (currentPara) {
+            segments.push({ text: currentPara, voice: activeVoice });
+            currentPara = "";
+          }
+          activeVoice = SPEAKER_NAME_TO_VOICE[rawSpeaker];
+          line = tagMatch[3].trim();
+          switchedSpeaker = true;
+        }
+      }
+
+      if (!currentPara) {
+        currentPara = line;
+      } else {
+        // Decide whether this single \n is a hard-wrapped prose line (join with space)
+        // or an intentional line break (bullet, heading, short title/byline, or speaker switch)
+        const prevLine = rawLines[i - 1] || "";
+        const shouldBreak =
+          switchedSpeaker ||
+          isBulletOrListLine(line) ||
+          isBulletOrListLine(prevLine) ||
+          isAllCapsHeading(line) ||
+          isAllCapsHeading(prevLine) ||
+          (prevLine.length < 42 && !endsSentence(prevLine) && /^[A-Z]/.test(line) && !/^[a-z]/.test(line));
+
+        if (shouldBreak) {
+          segments.push({ text: currentPara, voice: activeVoice });
+          currentPara = line;
+        } else {
+          // Repair end-of-line hyphenation (e.g. "con-\nciliation" -> "conciliation") or join with space
+          if (/[A-Za-z]-$/.test(currentPara) && /^[a-z]/.test(line)) {
+            currentPara = currentPara.slice(0, -1) + line;
+          } else {
+            currentPara += " " + line;
+          }
+        }
       }
     }
-
-    if (line) {
-      segments.push({ text: line, voice: activeVoice });
+    if (currentPara) {
+      segments.push({ text: currentPara, voice: activeVoice });
     }
   }
 
@@ -3372,11 +3417,11 @@ self.onmessage = async (e) => {
       const speedValue = speed ? Math.max(0.5, Math.min(2.0, parseFloat(speed))) : 1.0;
 
       // Dynamic chunk sizing:
-      // - Mobile WebGPU: 110 chars keeps transient GPU activation tensors small so mobile Safari/Chrome never exceed per-tab memory limits
-      // - Desktop WebGPU: 220 chars (~1-2 sentences) keeps each forward pass around ~400ms, preventing GPU command queue saturation
-      // - WASM CPU: 90-char first chunk for instant streaming start (~3-6s TTFA), then 240 chars for subsequent chunks.
+      // - Mobile WebGPU: 130 chars keeps transient GPU activation tensors small so mobile Safari/Chrome never exceed per-tab memory limits
+      // - Desktop WebGPU: 300 chars keeps long literary/academic sentences unbroken while staying well under Kokoro's 510-token cap
+      // - WASM CPU: 90-char first chunk for instant streaming start, then 340 chars so multi-clause sentences synthesize in one continuous breath.
       const isMobileGpu = currentDevice === "webgpu" && dtype === "webgpu-mobile";
-      const targetMaxChars = isMobileGpu ? 110 : (currentDevice === "webgpu" ? 220 : 240);
+      const targetMaxChars = isMobileGpu ? 130 : (currentDevice === "webgpu" ? 300 : 340);
       const firstChunkMaxChars = currentDevice === "webgpu" ? (isMobileGpu ? 90 : 140) : 90;
       const selectedVoice = voice || "af_heart";
       const chunkItems = buildChunksWithSpeakers(text, selectedVoice, targetMaxChars, firstChunkMaxChars);
@@ -3483,17 +3528,36 @@ self.onmessage = async (e) => {
         }
 
         if (res.audio && res.audio.length > 0) {
+          // Trim excess leading/trailing dead air baked into Kokoro chunk edges so adjacent chunks flow naturally
+          let trimmedAudio = res.audio;
+          const silenceThresh = 0.0025;
+          let firstVoiceIdx = 0;
+          while (firstVoiceIdx < trimmedAudio.length && Math.abs(trimmedAudio[firstVoiceIdx]) < silenceThresh) {
+            firstVoiceIdx++;
+          }
+          let lastVoiceIdx = trimmedAudio.length - 1;
+          while (lastVoiceIdx > firstVoiceIdx && Math.abs(trimmedAudio[lastVoiceIdx]) < silenceThresh) {
+            lastVoiceIdx--;
+          }
+          if (lastVoiceIdx > firstVoiceIdx) {
+            const leadPad = Math.round(sampleRate * 0.03);
+            const tailPad = Math.round(sampleRate * 0.055);
+            const sliceStart = Math.max(0, firstVoiceIdx - leadPad);
+            const sliceEnd = Math.min(trimmedAudio.length, lastVoiceIdx + tailPad);
+            trimmedAudio = trimmedAudio.slice(sliceStart, sliceEnd);
+          }
+
           const segStartSec = cumulativeSamples / sampleRate;
-          const segEndSec = (cumulativeSamples + res.audio.length) / sampleRate;
+          const segEndSec = (cumulativeSamples + trimmedAudio.length) / sampleRate;
           srtEntries.push(
             `${srtEntries.length + 1}\n${formatSrtTimestamp(segStartSec)} --> ${formatSrtTimestamp(segEndSec)}\n${chunk}\n`
           );
-          cumulativeSamples += res.audio.length;
-          audioSegments.push(res.audio);
+          cumulativeSamples += trimmedAudio.length;
+          audioSegments.push(trimmedAudio);
 
           // Dispatch individual chunk immediately for real-time progressive streaming
-          const chunkBlob = createWavBlob(res.audio, sampleRate);
-          const chunkDuration = (res.audio.length / sampleRate).toFixed(1);
+          const chunkBlob = createWavBlob(trimmedAudio, sampleRate);
+          const chunkDuration = (trimmedAudio.length / sampleRate).toFixed(1);
           self.postMessage({
             status: "chunk_ready",
             id,
@@ -3504,11 +3568,20 @@ self.onmessage = async (e) => {
             percent: progressPct
           });
 
-          // Insert natural breath pause between sentences
+          // Context-aware breath pause: 160ms after sentence end, 65ms after clause punctuation, 0ms mid-sentence
           if (i < chunkItems.length - 1) {
-            const pauseSamples = new Float32Array(Math.round(sampleRate * 0.16));
-            audioSegments.push(pauseSamples);
-            cumulativeSamples += pauseSamples.length;
+            const trimmedChunkText = chunk.trim();
+            let pauseSec = 0;
+            if (/[.!?।。！？؟۔]["'”’»)]*$/.test(trimmedChunkText)) {
+              pauseSec = 0.16;
+            } else if (/[,;:—…،؛、，；：]["'”’»)]*$/.test(trimmedChunkText)) {
+              pauseSec = 0.065;
+            }
+            if (pauseSec > 0) {
+              const pauseSamples = new Float32Array(Math.round(sampleRate * pauseSec));
+              audioSegments.push(pauseSamples);
+              cumulativeSamples += pauseSamples.length;
+            }
           }
         }
 
