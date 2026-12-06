@@ -998,16 +998,18 @@ return rawText
 }
 let currentPdfDoc = null;
 let currentPdfName = "";
-function showPdfOptionsBar(name, totalPages) {
+function showPdfOptionsBar(name, totalPages, loadedEnd) {
 if (pdfOptionsBar) {
 pdfFileName.textContent = name;
-pdfPageCountBadge.textContent = `${totalPages} Pages`;
+const endVal = loadedEnd || totalPages;
+pdfPageCountBadge.textContent = endVal >= totalPages ? `All ${totalPages} Pages Loaded ✓` : `Loaded p. 1–${endVal} of ${totalPages}`;
+pdfPageCountBadge.style.color = endVal >= totalPages ? "#6ee7b7" : "#fde047";
 pdfPageStart.min = 1;
 pdfPageStart.max = totalPages;
 pdfPageStart.value = 1;
 pdfPageEnd.min = 1;
 pdfPageEnd.max = totalPages;
-pdfPageEnd.value = Math.min(2, totalPages);
+pdfPageEnd.value = endVal;
 pdfOptionsBar.style.display = "flex";
 }
 }
@@ -1040,7 +1042,11 @@ alert("No selectable text found in the selected pages (it might be a scanned ima
 } else {
 textInput.value = cleaned;
 updateTextStats();
-showFileBadge(`${currentPdfName} (p. ${s}–${e})`);
+if (pdfPageCountBadge) {
+pdfPageCountBadge.textContent = (s === 1 && e === total) ? `All ${total} Pages Loaded ✓` : `Showing p. ${s}–${e} of ${total}`;
+pdfPageCountBadge.style.color = (s === 1 && e === total) ? "#6ee7b7" : "#fde047";
+}
+showFileBadge((s === 1 && e === total) ? `${currentPdfName} (All ${total} pages)` : `${currentPdfName} (p. ${s}–${e} of ${total})`);
 }
 } catch (err) {
 alert("Error extracting pages: " + (err.message || String(err)));
@@ -1082,8 +1088,9 @@ if (totalPages <= 1) {
 hidePdfOptionsBar();
 await extractAndSetPdfPages(1, 1);
 } else {
-showPdfOptionsBar(name, totalPages);
-await extractAndSetPdfPages(1, Math.min(2, totalPages));
+const initialEnd = totalPages <= 100 ? totalPages : 50;
+showPdfOptionsBar(name, totalPages, initialEnd);
+await extractAndSetPdfPages(1, initialEnd);
 }
 } catch (err) {
 alert("Error reading PDF: " + (err.message || String(err)));
