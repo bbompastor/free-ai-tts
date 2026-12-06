@@ -1587,10 +1587,20 @@ function phonemizeJapaneseText(text) {
 let pinyinProModule = null;
 async function getPinyinArray(text) {
   if (!pinyinProModule) {
-    try {
-      pinyinProModule = await import("https://esm.sh/pinyin-pro@3.18.2");
-    } catch (e) {
-      console.warn("Could not load pinyin-pro from CDN, using fallback dictionary:", e);
+    const cdnUrls = [
+      "https://cdn.jsdelivr.net/npm/pinyin-pro@3.26.0/+esm",
+      "https://esm.sh/pinyin-pro@3.18.2"
+    ];
+    for (const url of cdnUrls) {
+      try {
+        const mod = await import(url);
+        if (mod && typeof mod.pinyin === "function") {
+          pinyinProModule = mod;
+          break;
+        }
+      } catch (e) {
+        console.warn(`Could not load pinyin-pro from ${url}:`, e);
+      }
     }
   }
   if (pinyinProModule && typeof pinyinProModule.pinyin === "function") {
@@ -1602,7 +1612,7 @@ async function getPinyinArray(text) {
 const ZH_FALLBACK_CHAR_MAP = {
   "你": "ni3", "好": "hao3", "欢": "huan1", "迎": "ying2", "使": "shi3", "用": "yong4",
   "这": "zhe4", "是": "shi4", "一": "yi1", "个": "ge4", "完": "wan2", "全": "quan2",
-  "免": "mian3", "费": "fei4", "的": "de5", "人": "ren2", "工": "gong1", "智": "zhi4",
+  "免": "mian3", "费": "fei4", "的": "de0", "人": "ren2", "工": "gong1", "智": "zhi4",
   "能": "neng2", "语": "yu3", "音": "yin1", "合": "he2", "成": "cheng2", "工": "gong1",
   "具": "ju4", "所": "suo3", "有": "you3", "处": "chu3", "理": "li3", "都": "dou1",
   "在": "zai4", "您": "nin2", "浏": "liu2", "览": "lan3", "器": "qi4", "中": "zhong1",
@@ -1615,11 +1625,11 @@ const ZH_TONE_ARROWS = { "1": "→", "2": "↗", "3": "↓", "4": "↘", "5": ""
 function pinyinSyllableToIPA(rawSyl) {
   const s = rawSyl.toLowerCase().trim();
   if (!s) return "";
-  const m = s.match(/^([a-züv]+)([1-5])?$/);
+  const m = s.match(/^([a-züv]+)([0-5])?$/);
   if (!m) return s;
 
   let base = m[1].replace(/v/g, "ü");
-  const tone = m[2] || "5";
+  const tone = m[2] || "0";
   const arrow = ZH_TONE_ARROWS[tone] || "";
 
   // Handle zero-initial w- and y- spellings in Pinyin
@@ -1629,13 +1639,14 @@ function pinyinSyllableToIPA(rawSyl) {
   else if (base.startsWith("wu")) base = "u" + base.slice(2);
   else if (base.startsWith("w")) base = "u" + base.slice(1);
 
+  // Native Kokoro-82M Mandarin affricate tokens (ʨ, ʨʰ, ʦ, ʦʰ, ʈʂ, ʈʂʰ)
   const initials = [
     ["zh", "ʈʂ"], ["ch", "ʈʂʰ"], ["sh", "ʂ"],
     ["b", "p"], ["p", "pʰ"], ["m", "m"], ["f", "f"],
     ["d", "t"], ["t", "tʰ"], ["n", "n"], ["l", "l"],
     ["g", "k"], ["k", "kʰ"], ["h", "x"],
-    ["j", "tɕ"], ["q", "tɕʰ"], ["x", "ɕ"],
-    ["r", "ɻ"], ["z", "ts"], ["c", "tsʰ"], ["s", "s"]
+    ["j", "ʨ"], ["q", "ʨʰ"], ["x", "ɕ"],
+    ["r", "ɻ"], ["z", "ʦ"], ["c", "ʦʰ"], ["s", "s"]
   ];
 
   let initIpa = "";
@@ -1685,20 +1696,32 @@ async function phonemizeChineseText(text) {
     .replace(/？/g, "? ")
     .replace(/；/g, "; ")
     .replace(/：/g, ": ")
-    .replace(/——/g, "— ");
+    .replace(/——/g, "— ")
+    .replace(/[《》「」『』【】〈〉]/g, " ")
+    .replace(/[“”‘’]/g, "");
 
   // Replace known characters if pinyin-pro fails to load offline
   const arr = await getPinyinArray(normalized);
-  const out = [];
 
-  for (const item of arr) {
+  // Apply Mandarin Tone 3 Sandhi: consecutive Tone 3 syllables (3 + 3 -> 2 + 3)
+  const sandhiArr = arr.slice();
+  for (let i = 0; i < sandhiArr.length - 1; i++) {
+    const cur = (sandhiArr[i] || "").trim();
+    const nxt = (sandhiArr[i + 1] || "").trim();
+    if (/^[a-züv]+3$/i.test(cur) && /^[a-züv]+3$/i.test(nxt)) {
+      sandhiArr[i] = cur.slice(0, -1) + "2";
+    }
+  }
+
+  const out = [];
+  for (const item of sandhiArr) {
     const trimmed = item.trim();
     if (!trimmed) continue;
-    if (/^[,;:.!?—…"«»“”]+$/.test(trimmed)) {
+    if (/^[,;:.!?—…]+$/.test(trimmed)) {
       if (out.length > 0) out[out.length - 1] += trimmed;
       continue;
     }
-    if (/^[a-züv]+[1-5]$/i.test(trimmed)) {
+    if (/^[a-züv]+[0-5]$/i.test(trimmed)) {
       out.push(pinyinSyllableToIPA(trimmed));
     } else if (/[\u4e00-\u9fff]/.test(trimmed)) {
       for (const ch of trimmed) {
@@ -1707,7 +1730,8 @@ async function phonemizeChineseText(text) {
         }
       }
     } else {
-      out.push(trimmed);
+      const cleaned = trimmed.replace(/[^a-zA-Zɑɐɒæβɔɕçɖðʤəɚɛɜɟɡɥɨɪʝɯɰŋɳɲɴøɸθœɹɾɻʁɽʂʃʈʧʊʋʌɣɤχʎʒʔˈˌː↓→↗↘,.;:!?—…\s]/g, "").trim();
+      if (cleaned) out.push(cleaned);
     }
   }
   return out.join(" ").replace(/\s+/g, " ").trim().normalize("NFD");
