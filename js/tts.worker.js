@@ -67,7 +67,7 @@ const PORTUGUESE_VOICE_MAP = {
   zm_yunxia: { bin: "zm_yunxia", lang: "zh-CN" },
   zm_yunyang: { bin: "zm_yunyang", lang: "zh-CN" },
   // 🇩🇪 German (Deutschland / DACH)
-  de_hanna: { bin: "ff_siwis", lang: "de-DE" },
+  de_hanna: { bin: "bf_emma", lang: "de-DE" },
   de_lukas: { bin: "bm_lewis", lang: "de-DE" },
   de_markus: { bin: "bm_george", lang: "de-DE" },
   // 🇵🇰 Urdu (Pakistan — اردو & Roman Urdu)
@@ -1738,34 +1738,148 @@ async function phonemizeChineseText(text) {
 }
 
 /**
- * German (de-DE) word-to-IPA G2P engine (Standard Hochdeutsch phonology).
- * Models umlauts (ä -> ɛ, ö -> ø, ü -> y), diphthongs (ei/ai -> aɪ, eu/äu -> ɔʏ, au -> aʊ, ie -> iː),
- * ich-Laut vs ach-Laut (ch -> ç/x), initial sp/st -> ʃp/ʃt, and Auslautverhärtung (final devoicing).
+ * Standard Hochdeutsch German (de-DE) G2P engine for Kokoro-82M (114-token IPA vocabulary).
+ * Features:
+ *  - Full German number-to-IPA (0–9999), hyphenated compound splitting, and 180+ word high-frequency lexicon
+ *  - Uses strictly valid Kokoro IPA tokens: ɡ (never ASCII g!), ɔɪ (never ʏ!), ç, x, ʃ, ʧ, ʁ, ɐ, ə, ɛ, ɪ, ɔ, ʊ, œ, ø, y, ŋ
+ *  - Proper consonant cluster rules (tsch, sch, chs, ck, tz, dt, qu, ph, sp/st after prefixes), lax vs. tense vowels,
+ *    double-consonant simplification, intervocalic s -> z, vocalized coda -r -> ɐ, word-final -ig -> -ɪç,
+ *    true end-of-word Auslautverhärtung (never broken by Unicode \b), and German prefix/suffix stress placement.
  */
 const DE_LEXICON = {
-  "der": "dˈeːɐ", "die": "dˈiː", "das": "dˈas", "den": "dˈeːn", "dem": "dˈeːm", "des": "dˈɛs",
-  "ein": "ˈaɪn", "eine": "ˈaɪnə", "einer": "ˈaɪnɐ", "einem": "ˈaɪnəm", "einen": "ˈaɪnən",
-  "und": "ˈʊnt", "oder": "ˈoːdɐ", "aber": "ˈaːbɐ", "nicht": "nˈɪçt", "mit": "mˈɪt", "von": "fˈɔn",
-  "für": "fˈyːɐ", "auf": "ˈaʊf", "ist": "ˈɪst", "sind": "zˈɪnt", "war": "vˈaːɐ", "wird": "vˈɪʁt",
-  "ich": "ˈɪç", "du": "dˈuː", "er": "ˈeːɐ", "sie": "zˈiː", "es": "ˈɛs", "wir": "vˈiːɐ", "ihr": "ˈiːɐ",
-  "hallo": "hˈaloː", "willkommen": "vɪlkˈɔmən", "bei": "bˈaɪ", "puretts": "pjˈuːɐ tˈeː tˈeː ˈɛs",
-  "deutsch": "dˈɔʏʧ", "sprache": "ʃpɾˈaːxə", "stimme": "ʃtˈɪmə", "kostenlos": "kˈɔstənloːs"
+  // Articles, pronouns, prepositions, conjunctions
+  "der": "deːɐ", "die": "diː", "das": "das", "den": "deːn", "dem": "deːm", "des": "dɛs",
+  "ein": "aɪn", "eine": "ˈaɪnə", "einer": "ˈaɪnɐ", "einem": "ˈaɪnəm", "einen": "ˈaɪnən", "eines": "ˈaɪnəs",
+  "kein": "kˈaɪn", "keine": "kˈaɪnə", "keiner": "kˈaɪnɐ", "keinem": "kˈaɪnəm", "keinen": "kˈaɪnən",
+  "und": "ʊnt", "oder": "ˈoːdɐ", "aber": "ˈaːbɐ", "denn": "dɛn", "sondern": "zˈɔndɐn", "doch": "dɔx",
+  "nicht": "nˈɪçt", "nichts": "nˈɪçts", "nie": "nˈiː", "niemals": "nˈiːmaːls", "ja": "jˈaː", "nein": "nˈaɪn",
+  "mit": "mɪt", "von": "fɔn", "vom": "fɔm", "für": "fyːɐ", "auf": "aʊf", "aus": "aʊs", "bei": "baɪ", "beim": "baɪm",
+  "nach": "naːx", "vor": "foːɐ", "über": "ˈyːbɐ", "unter": "ˈʊntɐ", "zwischen": "tsvˈɪʃən", "durch": "dˈʊʁç",
+  "gegen": "ɡˈeːɡən", "ohne": "ˈoːnə", "um": "ʊm", "zu": "tsuː", "zum": "tsʊm", "zur": "tsuːɐ", "in": "ɪn", "im": "ɪm",
+  "ins": "ɪns", "an": "an", "am": "am", "ans": "ans", "bis": "bɪs", "seit": "zaɪt", "während": "vˈɛːʁənt", "wegen": "vˈeːɡən",
+  "ich": "ɪç", "mich": "mɪç", "mir": "miːɐ", "du": "duː", "dich": "dɪç", "dir": "diːɐ",
+  "er": "eːɐ", "ihn": "iːn", "ihm": "iːm", "sie": "ziː", "ihnen": "ˈiːnən", "es": "ɛs",
+  "wir": "viːɐ", "uns": "ʊns", "ihr": "iːɐ", "euch": "ɔɪç", "sich": "zɪç", "man": "man",
+  "mein": "mˈaɪn", "meine": "mˈaɪnə", "meinem": "mˈaɪnəm", "meinen": "mˈaɪnən", "meiner": "mˈaɪnɐ",
+  "dein": "dˈaɪn", "deine": "dˈaɪnə", "sein": "zˈaɪn", "seine": "zˈaɪnə", "seinem": "zˈaɪnəm", "seinen": "zˈaɪnən",
+  "ihre": "ˈiːʁə", "ihrem": "ˈiːʁəm", "ihren": "ˈiːʁən", "ihrer": "ˈiːʁɐ", "ihres": "ˈiːʁəs",
+  "unser": "ˈʊnzɐ", "unsere": "ˈʊnzəʁə", "unserem": "ˈʊnzəʁəm", "unseren": "ˈʊnzəʁən",
+  "dies": "dˈiːs", "diese": "dˈiːzə", "dieser": "dˈiːzɐ", "dieses": "dˈiːzəs", "diesem": "dˈiːzəm", "diesen": "dˈiːzən",
+  "alle": "ˈalə", "alles": "ˈaləs", "allem": "ˈaləm", "allen": "ˈalən", "jeder": "jˈeːdɐ", "jede": "jˈeːdə", "jedes": "jˈeːdəs",
+  "wie": "viː", "was": "vas", "wer": "veːɐ", "wo": "voː", "wann": "van", "warum": "vaʁˈʊm", "weil": "vaɪl",
+  "dass": "das", "wenn": "vɛn", "als": "als", "ob": "ɔp", "so": "zoː", "auch": "ˈaʊx", "noch": "nɔx", "schon": "ʃoːn",
+  "nur": "nuːɐ", "sehr": "zˈeːɐ", "mehr": "mˈeːɐ", "viel": "fˈiːl", "viele": "fˈiːlə", "vielen": "fˈiːlən",
+  "immer": "ˈɪmɐ", "wieder": "vˈiːdɐ", "jetzt": "jˈɛtst", "heute": "hˈɔɪtə", "morgen": "mˈɔʁɡən", "gestern": "ɡˈɛstɐn",
+  "hier": "hˈiːɐ", "dort": "dˈɔʁt", "da": "daː", "dann": "dan", "also": "ˈalzoː", "ganz": "ɡˈants", "gerne": "ɡˈɛʁnə", "gern": "ɡˈɛʁn",
+  // Core verbs & modals
+  "ist": "ɪst", "sind": "zɪnt", "bin": "bɪn", "bist": "bɪst", "seid": "zaɪt", "war": "vaːɐ", "waren": "vˈaːʁən", "gewesen": "ɡəvˈeːzən",
+  "hat": "hat", "habe": "hˈaːbə", "haben": "hˈaːbən", "hast": "hast", "hatte": "hˈatə", "hatten": "hˈatən",
+  "wird": "vɪʁt", "werde": "vˈeːɐdə", "werden": "vˈeːɐdən", "wurde": "vˈʊʁdə", "wurden": "vˈʊʁdən", "würde": "vˈyʁdə",
+  "kann": "kan", "kannst": "kanst", "können": "kˈœnən", "könnte": "kˈœntə", "konnte": "kˈɔntə",
+  "muss": "mʊs", "müssen": "mˈysən", "musste": "mˈʊstə", "soll": "zɔl", "sollen": "zˈɔlən", "sollte": "zˈɔltə",
+  "will": "vɪl", "wollen": "vˈɔlən", "wollte": "vˈɔltə", "darf": "daʁf", "dürfen": "dˈyʁfən", "mag": "maːk", "möchte": "mˈœçtə",
+  "macht": "mˈaxt", "machen": "mˈaxən", "geht": "ɡˈeːt", "gehen": "ɡˈeːən", "kommt": "kˈɔmt", "kommen": "kˈɔmən",
+  "gibt": "ɡˈiːpt", "geben": "ɡˈeːbən", "sagt": "zˈaːkt", "sagen": "zˈaːɡən", "sieht": "zˈiːt", "sehen": "zˈeːən",
+  "weiß": "vˈaɪs", "wissen": "vˈɪsən", "läuft": "lˈɔɪft", "laufen": "lˈaʊfən", "spricht": "ʃpʁˈɪçt", "sprechen": "ʃpʁˈɛçən",
+  "liest": "lˈiːst", "lesen": "lˈeːzən", "schreiben": "ʃʁˈaɪbən", "hören": "hˈøːʁən", "arbeiten": "ˈaʁbaɪtən",
+  "verstehen": "fɛɐʃtˈeːən", "funktioniert": "fʊŋktsjonˈiːɐt", "funktionieren": "fʊŋktsjonˈiːʁən",
+  // Common adjectives, nouns, greetings & tech/PureTTS terms
+  "hallo": "hˈaloː", "guten": "ɡˈuːtən", "tag": "tˈaːk", "abend": "ˈaːbənt", "nacht": "nˈaxt", "danke": "dˈaŋkə", "bitte": "bˈɪtə",
+  "willkommen": "vɪlkˈɔmən", "herzlich": "hˈɛʁtslɪç", "puretts": "pjˈuːɐ tˈeː tˈeː ˈɛs", "tts": "tˈeː tˈeː ˈɛs", "ki": "kˈaː ˈiː",
+  "deutsch": "dˈɔɪʧ", "deutsche": "dˈɔɪʧə", "deutschen": "dˈɔɪʧən", "deutschland": "dˈɔɪʧlant", "österreich": "ˈøːstəʁaɪç", "schweiz": "ʃvˈaɪts",
+  "sprache": "ʃpʁˈaːxə", "stimme": "ʃtˈɪmə", "stimmen": "ʃtˈɪmən", "text": "tˈɛkst", "texte": "tˈɛkstə", "wort": "vˈɔʁt", "wörter": "vˈœʁtɐ",
+  "studio": "ʃtˈuːdjoː", "audio": "ˈaʊdjoː", "video": "vˈiːdeoː", "browser": "bʁˈaʊzɐ", "computer": "kɔmpjˈuːtɐ", "internet": "ˈɪntɐnɛt",
+  "komplett": "kɔmplˈɛt", "kostenlos": "kˈɔstənloːs", "kostenloses": "kˈɔstənloːzəs", "kostenlose": "kˈɔstənloːzə",
+  "künstlich": "kˈynstlɪç", "künstliche": "kˈynstlɪçə", "künstlicher": "kˈynstlɪçɐ", "künstlichen": "kˈynstlɪçən",
+  "intelligenz": "ɪntɛliɡˈɛnts", "direkt": "diʁˈɛkt", "privat": "pʁivˈaːt", "schnell": "ʃnˈɛl", "schneller": "ʃnˈɛlɐ",
+  "zeichen": "tsˈaɪçən", "zeichenlimits": "tsˈaɪçənlɪmɪts", "limit": "lˈɪmɪt", "limits": "lˈɪmɪts",
+  "prozent": "pʁotsˈɛnt", "euro": "ˈɔɪʁoː", "qualität": "kvalitˈɛːt", "natürlich": "natˈyːɐlɪç", "einfach": "ˈaɪnfax",
+  "vielleicht": "filˈaɪçt", "eigentlich": "ˈaɪɡəntlɪç", "wirklich": "vˈɪʁklɪç", "wichtig": "vˈɪçtɪç", "richtig": "ʁˈɪçtɪç",
+  "fertig": "fˈɛʁtɪç", "möglich": "mˈøːklɪç", "gut": "ɡˈuːt", "gute": "ɡˈuːtə", "groß": "ɡʁˈoːs", "große": "ɡʁˈoːsə",
+  "klein": "klˈaɪn", "neu": "nˈɔɪ", "neue": "nˈɔɪə", "neuen": "nˈɔɪən", "alt": "ˈalt", "schön": "ʃˈøːn",
+  "mensch": "mˈɛnʃ", "menschen": "mˈɛnʃən", "welt": "vˈɛlt", "zeit": "tsˈaɪt", "jahr": "jˈaːɐ", "jahre": "jˈaːʁə", "jahren": "jˈaːʁən",
+  "leben": "lˈeːbən", "arbeit": "ˈaʁbaɪt", "land": "lˈant", "stadt": "ʃtˈat", "haus": "hˈaʊs", "häuser": "hˈɔɪzɐ",
+  "frage": "fʁˈaːɡə", "antwort": "ˈantvɔʁt", "beispiel": "bˈaɪʃpiːl", "problem": "pʁoblˈeːm", "system": "zʏstˈeːm".replace("ʏ", "y"),
+  "gerät": "ɡəʁˈɛːt", "datei": "datˈaɪ", "daten": "dˈaːtən", "datenschutz": "dˈaːtənʃʊts", "sicherheit": "zˈɪçɐhaɪt",
+  "geschichte": "ɡəʃˈɪçtə", "zukunft": "tsˈuːkʊnft", "musik": "muzˈiːk", "buch": "bˈuːx", "bücher": "bˈyːçɐ"
 };
+
+function numberToGermanIPA(n) {
+  if (!Number.isFinite(n) || n < 0) return "";
+  const units = ["nˈʊl", "ˈaɪns", "tsvˈaɪ", "dʁˈaɪ", "fˈiːɐ", "fˈynf", "zˈɛks", "zˈiːbən", "ˈaxt", "nˈɔɪn"];
+  const teens = ["tsˈeːn", "ˈɛlf", "tsvˈœlf", "dʁˈaɪtseːn", "fˈɪʁtseːn", "fˈynftseːn", "zˈɛçtseːn", "zˈiːptseːn", "ˈaxttseːn", "nˈɔɪntseːn"];
+  const tens = ["", "", "tsvˈantsɪç", "dʁˈaɪsɪç", "fˈɪʁtsɪç", "fˈynftsɪç", "zˈɛçtsɪç", "zˈiːptsɪç", "ˈaxtsɪç", "nˈɔɪntsɪç"];
+  if (n < 10) return units[n];
+  if (n < 20) return teens[n - 10];
+  if (n < 100) {
+    const t = Math.floor(n / 10);
+    const u = n % 10;
+    if (u === 0) return tens[t];
+    const uStr = u === 1 ? "ˈaɪn" : units[u];
+    return `${uStr}ʊnt${tens[t].replace("ˈ", "")}`;
+  }
+  if (n < 1000) {
+    const h = Math.floor(n / 100);
+    const rem = n % 100;
+    const hStr = h === 1 ? "ˈaɪnhʊndɐt" : `${units[h]}hʊndɐt`;
+    return rem === 0 ? hStr : `${hStr} ${numberToGermanIPA(rem)}`;
+  }
+  if (n < 10000) {
+    const th = Math.floor(n / 1000);
+    const rem = n % 1000;
+    const thStr = th === 1 ? "ˈaɪntaʊzənt" : `${units[th]}taʊzənt`;
+    return rem === 0 ? thStr : `${thStr} ${numberToGermanIPA(rem)}`;
+  }
+  return String(n);
+}
 
 function phonemizeGermanWord(rawWord) {
   const w = rawWord.toLowerCase().trim();
   if (!w) return "";
+  if (/^\d+$/.test(w)) return numberToGermanIPA(parseInt(w, 10));
+  if (w.includes("-")) {
+    return w.split("-").filter(Boolean).map(part => phonemizeGermanWord(part)).join(" ");
+  }
   if (DE_LEXICON[w]) return DE_LEXICON[w];
 
-  let s = w
+  // Detect unstressed inseparable prefixes so stress lands on the root syllable
+  let prefixIpa = "";
+  let stem = w;
+  if (w.length >= 5) {
+    const insep = [
+      ["ver", "fɛɐ"], ["zer", "tsɛɐ"], ["ent", "ɛnt"], ["emp", "ɛmp"],
+      ["be", "bə"], ["ge", "ɡə"], ["er", "ɛɐ"]
+    ];
+    for (const [pref, pIpa] of insep) {
+      if (w.startsWith(pref) && !/^[aeiouäöü]/.test(w.slice(pref.length))) {
+        prefixIpa = pIpa;
+        stem = w.slice(pref.length);
+        break;
+      }
+    }
+  }
+
+  let s = stem
+    // 1. Multi-letter consonant clusters FIRST (order is critical!)
+    .replace(/tzsch|tsch/g, "ʧ")
     .replace(/sch/g, "ʃ")
     .replace(/^sp/, "ʃp")
     .replace(/^st/, "ʃt")
-    .replace(/tsch/g, "ʧ")
-    .replace(/äu|eu/g, "ɔʏ")
+    .replace(/chs/g, "ks")
+    .replace(/ck/g, "k")
+    .replace(/tz/g, "ts")
+    .replace(/dt/g, "t")
+    .replace(/ph/g, "f")
+    .replace(/th/g, "t")
+    .replace(/qu/g, "k𝒱")
+    // 2. Diphthongs & long vowels with lengthening 'h' (strictly Kokoro-valid: ɔɪ, NOT ɔʏ!)
+    .replace(/äu|eu/g, "ɔɪ")
     .replace(/ei|ai|ey|ay/g, "aɪ")
     .replace(/au/g, "aʊ")
     .replace(/ie/g, "iː")
+    .replace(/aa/g, "aː")
+    .replace(/ee/g, "eː")
+    .replace(/oo/g, "oː")
     .replace(/äh/g, "ɛː")
     .replace(/öh/g, "øː")
     .replace(/üh/g, "yː")
@@ -1774,35 +1888,70 @@ function phonemizeGermanWord(rawWord) {
     .replace(/ih/g, "iː")
     .replace(/oh/g, "oː")
     .replace(/uh/g, "uː")
-    .replace(/([aou])ch/g, "$1x")
+    // 3. ch (ach-Laut after back vowels a/o/u/aʊ, ich-Laut elsewhere)
+    .replace(/(aʊ|[aou]ː?)ch/g, "$1x")
     .replace(/ch/g, "ç")
-    .replace(/ck/g, "k")
-    .replace(/ph/g, "f")
-    .replace(/qu/g, "kv")
+    // 4. Nasals & suffixes (use $ end-of-string, NEVER \b!)
     .replace(/ng/g, "ŋ")
     .replace(/nk/g, "ŋk")
-    .replace(/tion\b/g, "tsiˈoːn")
-    .replace(/er\b/g, "ɐ")
-    .replace(/en\b/g, "ən")
-    .replace(/e\b/g, "ə")
+    .replace(/ieren$/g, "ˈiːʁən")
+    .replace(/iert$/g, "ˈiːɐt")
+    .replace(/tion$/g, "tsiˈoːn")
+    .replace(/tät$/g, "tˈɛːt")
+    .replace(/ung$/g, "ʊŋ")
+    .replace(/lich$/g, "lɪç")
+    .replace(/ig$/g, "ɪç")
+    .replace(/er$/g, "ɐ")
+    .replace(/en$/g, "ən")
+    .replace(/el$/g, "əl")
+    .replace(/em$/g, "əm")
+    .replace(/es$/g, "əs")
+    .replace(/e$/g, "ə")
+    // 5. Umlauts & consonant mappings
     .replace(/ä/g, "ɛ")
     .replace(/ö/g, "ø")
     .replace(/ü/g, "y")
     .replace(/ß/g, "s")
+    .replace(/x/g, "ks")
     .replace(/z/g, "ts")
+    .replace(/c(?=[eiɛø])/g, "ts")
+    .replace(/c/g, "k")
     .replace(/v/g, "f")
     .replace(/w/g, "v")
-    .replace(/j/g, "j")
-    .replace(/^s(?=[aeiouɛøyaɪɔʏ])/, "z")
+    .replace(/𝒱/g, "v")
+    // 6. Prevocalic single 's' -> voiced 'z' (sagen, lesen, reisen, kostenloses)
+    .replace(/^s(?=[aeiouɛøyɔɪʊa])/, "z")
+    .replace(/([aeiouɛøyɔɪʊː])s([aeiouɛøyəɐ])/g, "$1z$2")
+    // 7. Lax vowels before double consonants & simplify geminates (schnell -> ʃnɛl, komplett -> kɔmplɛt)
+    .replace(/i([bcdfgklmnprst])\1/g, "ɪ$1")
+    .replace(/e([bcdfgklmnprst])\1/g, "ɛ$1")
+    .replace(/o([bcdfgklmnprst])\1/g, "ɔ$1")
+    .replace(/u([bcdfgklmnprst])\1/g, "ʊ$1")
+    .replace(/ø([bcdfgklmnprst])\1/g, "œ$1")
+    .replace(/([bcdfgklmnprst])\1/g, "$1")
+    // 8. Lax vowels before 2+ consonant clusters (Welt -> vɛlt, Kind -> kɪnt, direkt -> diʁɛkt)
+    .replace(/i(?=[bcdfgklmnprstʃçxŋ]{2})/g, "ɪ")
+    .replace(/e(?=[bcdfgklmnprstʃçxŋ]{2})/g, "ɛ")
+    .replace(/o(?=[bcdfgklmnprstʃçxŋ]{2})/g, "ɔ")
+    .replace(/u(?=[bcdfgklmnprstʃçxŋ]{2})/g, "ʊ")
+    .replace(/ø(?=[bcdfgklmnprstʃçxŋ]{2})/g, "œ")
+    // 9. Vocalize coda 'r' after long vowels (e.g., mehr -> meːɐ, Uhr -> uːɐ), keep onset 'r' as uvular ʁ
+    .replace(/([aeiouɛøy]ː)r(?=$|[bcdfgklmnpstʃçx])/g, "$1ɐ")
     .replace(/r/g, "ʁ")
-    .replace(/b\b/g, "p")
-    .replace(/d\b/g, "t")
-    .replace(/g\b/g, "k");
+    // 10. CRITICAL: Convert ASCII 'g' to IPA 'ɡ' (U+0261) — Kokoro drops ASCII 'g'!
+    .replace(/g/g, "ɡ")
+    // 11. True end-of-word Auslautverhärtung (final devoicing using $, NEVER \b!)
+    .replace(/b$/g, "p")
+    .replace(/d$/g, "t")
+    .replace(/ɡ$/g, "k");
 
+  // Place primary stress on the first vowel of the root stem (skipping unstressed prefix)
   if (s && !s.includes("ˈ")) {
-    s = s.replace(/([aeiouɛøyɔɪʊə])/, "ˈ$1");
+    s = s.replace(/([aeiouɛøyœɔɪʊ])/, "ˈ$1");
   }
-  return s;
+  const combined = prefixIpa + s;
+  // Filter strictly to valid Kokoro-82M tokens
+  return combined.replace(/[^a-zɑɐɒæβɔɕçɖðʤəɚɛɜɟɡɥɨɪʝɯɰŋɳɲɴøɸθœɹɾɻʁɽʂʃʈʧʊʋʌɣɤχʎʒʔˈˌː]/g, "");
 }
 
 /**
@@ -1849,9 +1998,9 @@ function phonemizeIndonesianWord(rawWord) {
  * Models ç -> ʧ, ş -> ʃ, c -> ʤ, ğ -> ː (soft g vowel lengthening), ı -> ɯ, ö -> ø, ü -> y, y -> j.
  */
 function phonemizeTurkishWord(rawWord) {
-  const w = rawWord.toLocaleLowerCase("tr-TR").trim();
+  const w = rawWord.replace(/['’]/g, "").toLocaleLowerCase("tr-TR").trim();
   if (!w) return "";
-  if (w === "puretts") return "pjˈuɾ tˈeː tˈeː ˈes";
+  if (w === "puretts" || w.startsWith("puretts")) return "pjˈuɾ tˈeː tˈeː ˈes" + (w.length > 7 ? w.slice(7) : "");
 
   let s = w
     .replace(/([aıoueiöü])ğ([aıoueiöü])/g, "$1ː$2")
@@ -2447,7 +2596,7 @@ function phonemizeArabicWord(rawWord) {
  */
 const RU_CHAR_MAP = {
   "а": "a", "б": "b", "в": "v", "г": "ɡ", "д": "d", "е": "je", "ё": "ˈjo",
-  "ж": "ʐ", "з": "z", "и": "i", "й": "j", "к": "k", "л": "l", "м": "m",
+  "ж": "ʒ", "з": "z", "и": "i", "й": "j", "к": "k", "л": "l", "м": "m",
   "н": "n", "о": "o", "п": "p", "р": "ɾ", "с": "s", "т": "t", "у": "u",
   "ф": "f", "х": "x", "ц": "ts", "ч": "ʨ", "ш": "ʂ", "щ": "ɕː", "ъ": "",
   "ы": "ɨ", "ь": "ʲ", "э": "ɛ", "ю": "ju", "я": "ja"
@@ -2459,7 +2608,7 @@ function phonemizeRussianWord(rawWord) {
   if (w === "привет") return "pɾʲɪvˈet";
   if (w === "здравствуйте") return "zdɾˈastvʊjtʲe";
   if (w === "добро") return "dɐbɾˈo";
-  if (w === "пожаловать") return "pɐʐˈaləvətʲ";
+  if (w === "пожаловать") return "pɐʒˈaləvətʲ";
 
   let ipa = "";
   for (const ch of w) {
@@ -2570,6 +2719,12 @@ async function phonemizePortugueseKeepPunctuation(text, lang = "pt-PT") {
       .replace(/%/g, " pour cent ")
       .replace(/€\s*(\d+)/g, "$1 euros")
       .replace(/(\d+)\s*€/g, "$1 euros");
+  } else if (lang.startsWith("de")) {
+    normalized = normalized
+      .replace(/(\d+)\s*%/g, "$1 Prozent")
+      .replace(/%/g, " Prozent ")
+      .replace(/€\s*(\d+)/g, "$1 Euro")
+      .replace(/(\d+)\s*€/g, "$1 Euro");
   } else if (lang.startsWith("it")) {
     normalized = normalized
       .replace(/(\d+)\s*%/g, "$1 per cento")
