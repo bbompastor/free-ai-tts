@@ -1315,21 +1315,36 @@ Upload your PDF or click "Convert PDF to Speech" below to experience natural, ex
         <div>
           <label for="voiceSelect">AI Narrator Voice</label>
           <select id="voiceSelect">
-            <optgroup label="🇺🇸 American Voices (Natural & Expressive)">
-              <option value="af_heart" selected>🇺🇸 Heart (Warm, Highly Expressive Female)</option>
-              <option value="af_bella">🇺🇸 Bella (Crisp, Energetic Interviewer Female)</option>
+            <optgroup label="🇺🇸 American Voices (Audiobooks, Essays, News & Podcasts)">
+              <option value="af_heart" selected>🇺🇸 Heart (Flagship Warm &amp; Expressive · Audiobooks / Essays)</option>
+              <option value="af_bella">🇺🇸 Bella (Crisp Broadcast &amp; Podcast Female)</option>
+              <option value="af_nicole">🇺🇸 Nicole (Intimate, Smooth Late-Night Audiobook Female)</option>
+              <option value="af_aoede">🇺🇸 Aoede (Warm Classic Literature &amp; Storytelling Female)</option>
               <option value="am_michael">🇺🇸 Michael (Energetic, Clear &amp; Authoritative Male)</option>
               <option value="am_puck">🇺🇸 Puck (Upbeat, Dynamic &amp; Engaging Male)</option>
+              <option value="am_liam">🇺🇸 Liam (Warm Nonfiction, Articles &amp; Essay Male)</option>
+              <option value="am_onyx">🇺🇸 Onyx (Smooth Broadcast &amp; Documentary Baritone)</option>
               <option value="am_adam">🇺🇸 Adam (Deep, Calm Documentary Male)</option>
-              <option value="am_fenrir" data-vip="true">🔒 🇺🇸 Fenrir (Cinematic Storyteller Male · VIP)</option>
-              <option value="af_sky" data-vip="true">🔒 🇺🇸 Sky (Conversational &amp; Engaging · VIP)</option>
+              <option value="af_kore" data-vip="true">🔒 🇺🇸 Kore (Crisp News &amp; Documentary Female · VIP)</option>
+              <option value="af_nova" data-vip="true">🔒 🇺🇸 Nova (Friendly E-Learning &amp; Explainer Female · VIP)</option>
+              <option value="af_alloy" data-vip="true">🔒 🇺🇸 Alloy (Balanced Neutral Presenter Female · VIP)</option>
+              <option value="af_jessica" data-vip="true">🔒 🇺🇸 Jessica (Energetic Conversational Female · VIP)</option>
+              <option value="af_river" data-vip="true">🔒 🇺🇸 River (Calm Wellness &amp; Study Voice · VIP)</option>
+              <option value="af_sky" data-vip="true">🔒 🇺🇸 Sky (Conversational &amp; Upbeat · VIP)</option>
               <option value="af_sarah" data-vip="true">🔒 🇺🇸 Sarah (Calm, Informative Pacing · VIP)</option>
+              <option value="am_eric" data-vip="true">🔒 🇺🇸 Eric (Natural Everyday Conversational Male · VIP)</option>
+              <option value="am_echo" data-vip="true">🔒 🇺🇸 Echo (Calm Study &amp; Technical Reader Male · VIP)</option>
+              <option value="am_fenrir" data-vip="true">🔒 🇺🇸 Fenrir (Cinematic Storyteller Male · VIP)</option>
             </optgroup>
-            <optgroup label="🇬🇧 British Voices">
-              <option value="bf_emma">🇬🇧 Emma (Polished &amp; Professional Female)</option>
+            <optgroup label="🇬🇧 British Voices (Classic Books, Academic & BBC Style)">
+              <option value="bf_emma">🇬🇧 Emma (Polished &amp; Professional · Academic / Docs)</option>
+              <option value="bf_alice">🇬🇧 Alice (Crisp British News &amp; Lecture Female)</option>
+              <option value="bm_fable">🇬🇧 Fable (Expressive British Classic Literature Storyteller)</option>
               <option value="bm_george">🇬🇧 George (Executive &amp; Senior Narrator)</option>
-              <option value="bf_isabella" data-vip="true">🔒 🇬🇧 Isabella (Conversational · VIP)</option>
-              <option value="bm_lewis" data-vip="true">🔒 🇬🇧 Lewis (Articulate Male · VIP)</option>
+              <option value="bf_lily" data-vip="true">🔒 🇬🇧 Lily (Gentle British Fiction &amp; Poetry · VIP)</option>
+              <option value="bf_isabella" data-vip="true">🔒 🇬🇧 Isabella (Conversational British Female · VIP)</option>
+              <option value="bm_daniel" data-vip="true">🔒 🇬🇧 Daniel (Authoritative BBC Documentary Male · VIP)</option>
+              <option value="bm_lewis" data-vip="true">🔒 🇬🇧 Lewis (Articulate British Presenter Male · VIP)</option>
             </optgroup>
             <optgroup label="🇵🇹 Portuguese (Portugal — Português Europeu)">
               <option value="pt_dora">🇵🇹 Dora (Feminino Natural &amp; Expressivo · PT-PT)</option>
@@ -1975,7 +1990,7 @@ Upload your PDF or click "Convert PDF to Speech" below to experience natural, ex
 
     function getWorker() {
       if (worker) return worker;
-      worker = new Worker("./js/tts.worker.js?v=17", { type: "module" });
+      worker = new Worker("./js/tts.worker.js?v=18", { type: "module" });
 
       worker.onmessage = (e) => {
         if (isStopping) return;
@@ -2174,13 +2189,13 @@ Upload your PDF or click "Convert PDF to Speech" below to experience natural, ex
 
         const desktopWasmOpt = document.createElement("option");
         desktopWasmOpt.value = "wasm";
-        desktopWasmOpt.textContent = "⚡ Fast Mode (WASM q8 · Instant Start & 4× Faster Load ~85 MB)";
+        desktopWasmOpt.textContent = "🎙️ High-Fidelity CPU (WASM q8 · Smoother & More Natural ~85 MB)";
         quantSelect.appendChild(desktopWasmOpt);
 
         if (hasWebGPU) {
           const desktopGpuOpt = document.createElement("option");
           desktopGpuOpt.value = "webgpu";
-          desktopGpuOpt.textContent = "🚀 WebGPU Studio (fp32 · Dedicated GPU Hardware Acceleration ~326 MB)";
+          desktopGpuOpt.textContent = "🚀 WebGPU Studio (FP32 · Maximum Natural Fidelity & GPU Speed ~326 MB)";
           quantSelect.appendChild(desktopGpuOpt);
         }
         deviceEngine.textContent = "Engine: Turbo Mode (Q4 SIMD) ⚡⚡";
@@ -2318,8 +2333,9 @@ The Recipient agrees that all proprietary information, algorithms, and source ma
     }
 
     const VIP_VOICE_SET = new Set([
-      "af_sky", "af_sarah", "am_fenrir",
-      "bf_isabella", "bm_lewis",
+      "af_kore", "af_nova", "af_alloy", "af_jessica", "af_river", "af_sky", "af_sarah",
+      "am_eric", "am_echo", "am_fenrir",
+      "bf_lily", "bf_isabella", "bm_daniel", "bm_lewis",
       "pt_alex", "pt_santa",
       "ptbr_alex", "ptbr_santa",
       "es_alex", "es_santa",
