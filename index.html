@@ -166,7 +166,10 @@ Paste your script, article, or study notes here, choose your preferred voice, an
 
       <div class="controls-grid">
         <div>
-          <label for="voiceSelect">AI Voice Character</label>
+          <label for="voiceSelect">
+            <span>AI Voice Character</span>
+            <span style="font-size: 0.72rem; color: #fde047; font-weight: 600;">🔒 Global Male &amp; Pro Voices in VIP</span>
+          </label>
           <select id="voiceSelect">
             <optgroup label="🇺🇸 American Voices (Audiobooks, Essays, News & Podcasts)">
               <option value="af_heart" selected>🇺🇸 Heart (Flagship Warm &amp; Expressive · Audiobooks / Essays)</option>
@@ -315,7 +318,7 @@ Paste your script, article, or study notes here, choose your preferred voice, an
         <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;">
           <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
             <span id="proStatusBadge" style="background: linear-gradient(135deg, #8b5cf6, #6d28d9); color: #ffffff; font-size: 0.72rem; font-weight: 800; padding: 2px 8px; border-radius: 999px; text-transform: uppercase; letter-spacing: 0.05em;">🔒 VIP Creator Suite</span>
-            <span style="font-size: 0.86rem; font-weight: 700; color: #f8fafc;">Podcast Dialogue, Voice Blender &amp; .SRT Subtitles</span>
+            <span style="font-size: 0.86rem; font-weight: 700; color: #f8fafc;">All Global Male &amp; 45+ Pro Voices, Podcast Dialogue, Voice Blender &amp; .SRT Subtitles</span>
           </div>
           <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
             <button type="button" id="dialoguePresetBtn" class="chip-btn" style="background: rgba(139, 92, 246, 0.18); border-color: rgba(139, 92, 246, 0.45); color: #e9d5ff; font-weight: 600;">🔒 2-Speaker Podcast Script (VIP)</button>
@@ -328,7 +331,7 @@ Paste your script, article, or study notes here, choose your preferred voice, an
         <div id="vipKeyDrawer" style="display: none; margin-top: 12px; padding-top: 12px; border-top: 1px solid rgba(255, 255, 255, 0.08);">
           <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;">
             <div style="font-size: 0.8rem; color: #cbd5e1; flex: 1; min-width: 220px;">
-              <strong>☕ Support PureTTS to Unlock VIP (0% Platform Fee):</strong> Choose <strong>Ko-fi (PayPal / Card)</strong> or <strong>Direct Apple Pay / Card</strong> (auto-unlocks), or enter your Supporter Key below:
+              <strong>☕ Unlock VIP Forever (All Global Male &amp; 45+ Studio Voices, .SRT, Voice Blender &amp; Podcast Mode):</strong> Support via <strong>Ko-fi</strong> or <strong>Direct Apple Pay / Card</strong> (auto-unlocks), or enter your Supporter Key below:
             </div>
             <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
               <a href="https://ko-fi.com/puretts" target="_blank" rel="noopener" style="padding: 7px 13px; border-radius: 8px; background: #facc15; color: #090e1a; font-size: 0.8rem; font-weight: 800; text-decoration: none; white-space: nowrap;">☕ Buy a Coffee (Ko-fi)</a>
@@ -1829,8 +1832,8 @@ if (!gratitudeToast) return;
 if (isVipVerified()) return;
 const titleEl = gratitudeToast.querySelector(".gratitude-title");
 const bodyEl = gratitudeToast.querySelector(".gratitude-body");
-if (titleEl) titleEl.textContent = "🔒 Unlock VIP Creator Suite (.SRT, Voice Blender & 2-Speaker Dialogue)";
-if (bodyEl) bodyEl.innerHTML = "Complete a quick supporter checkout via <strong>Apple Pay, Google Pay, or Card</strong> to <strong>automatically unlock VIP Supporter status</strong>—giving you all 33+ neural voices, synced <code>.SRT</code> subtitles, 2-speaker podcast dialogue, and custom 256-D voice blending forever!";
+if (titleEl) titleEl.textContent = "🔒 Unlock VIP: All Global Male Voices, .SRT, Voice Blender & Dialogue";
+if (bodyEl) bodyEl.innerHTML = "Support PureTTS via <strong>Ko-fi</strong> or <strong>Direct Card / Apple Pay</strong> to unlock VIP forever—including <strong>all Global Male &amp; Documentary Voices across 16 languages (45+ voices total)</strong>, synced <code>.SRT</code> subtitles, 2-speaker podcast dialogue, and custom 256-D voice blending!";
 gratitudeToast.classList.add("show");
 if (typeof window.gtag === "function") {
 window.gtag("event", "gratitude_toast_shown", { page_type: "home", trigger: featureName });
@@ -1859,7 +1862,7 @@ if (dismissGratitudeBtn) dismissGratitudeBtn.addEventListener("click", hideGrati
       <button type="button" class="gratitude-close" id="closeGratitudeBtn" aria-label="Close notification">✕</button>
     </div>
     <p class="gratitude-body">
-      Cloud voice generators charge <strong>$139–$264/year</strong> for character limits and commercial rights. PureTTS gives you unlimited 24kHz WAV studio audio 100% free. Support our open-source project to unlock all <strong>VIP Creator Suite</strong> features!
+      Cloud voice generators charge <strong>$139–$264/year</strong> for character limits and commercial rights. PureTTS gives you unlimited 24kHz WAV audio 100% free. Support our project to unlock <strong>VIP forever</strong>: <strong>all Global Male &amp; 45+ Pro Voices</strong>, synced <code>.SRT</code> subtitles, Voice Blender, and Podcast Mode!
     </p>
     <div class="gratitude-actions" style="flex-wrap: wrap;">
       <a href="https://ko-fi.com/puretts" target="_blank" rel="noopener" class="btn-gratitude-coffee" style="white-space: nowrap;">
