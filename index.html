@@ -884,7 +884,40 @@ longTextTip.textContent = "🚀 WebGPU Studio Mode: Full unquantized ~326 MB FP3
 longTextTip.style.display = "block";
 }
 }
-textInput.addEventListener("input", updateTextStats);
+function autoDetectScriptVoice(rawText) {
+if (!voiceSelect || !rawText) return;
+const sample = rawText.slice(0, 600);
+const cur = voiceSelect.value || "";
+const devCount = (sample.match(/[\u0900-\u097F]/g) || []).length;
+const arCount = (sample.match(/[\u0600-\u06FF]/g) || []).length;
+const kanaCount = (sample.match(/[\u3040-\u30FF]/g) || []).length;
+const hanCount = (sample.match(/[\u4E00-\u9FFF]/g) || []).length;
+const cyrCount = (sample.match(/[\u0400-\u04FF]/g) || []).length;
+let target = null;
+let label = "";
+if (devCount >= 6 && !cur.startsWith("hf_") && !cur.startsWith("hm_")) {
+target = "hf_alpha"; label = "🇮🇳 Hindi (Alpha)";
+} else if (arCount >= 6 && !cur.startsWith("ar_") && !cur.startsWith("ur_")) {
+const isUrdu = /[ٹڈڑںےہھپچگژ]/.test(sample);
+target = isUrdu ? "ur_ayesha" : "ar_layla";
+label = isUrdu ? "🇵🇰 Urdu (Ayesha)" : "🇸🇦 Arabic (Layla)";
+} else if (kanaCount >= 3 && !cur.startsWith("jf_") && !cur.startsWith("jm_")) {
+target = "jf_alpha"; label = "🇯🇵 Japanese (Alpha)";
+} else if (hanCount >= 4 && kanaCount === 0 && !cur.startsWith("zf_") && !cur.startsWith("zm_")) {
+target = "zf_xiaobei"; label = "🇨🇳 Chinese (Xiaobei)";
+} else if (cyrCount >= 6 && !cur.startsWith("ru_")) {
+target = "ru_elena"; label = "🇷🇺 Russian (Elena)";
+}
+if (target && voiceSelect.querySelector(`option[value="${target}"]`)) {
+voiceSelect.value = target;
+if (typeof lastUnlockedVoice !== "undefined") lastUnlockedVoice = target;
+if (statusLabel) statusLabel.textContent = `✨ Auto-selected ${label} voice to match your script`;
+}
+}
+textInput.addEventListener("input", () => {
+updateTextStats();
+autoDetectScriptVoice(textInput.value);
+});
 if (quantSelect) {
 quantSelect.addEventListener("change", updateTextStats);
 }
@@ -1596,6 +1629,7 @@ if (!text) {
 alert("Please enter some text to speak.");
 return;
 }
+autoDetectScriptVoice(text);
 const isMultiSpeaker = /^(?:\[[A-Za-z0-9_ -]{2,20}\]|[A-Za-z0-9_]{2,15})\s*:\s+/m.test(text);
 const selectedBlendVoice = blendVoiceSelect && blendVoiceSelect.value ? blendVoiceSelect.value : null;
 const isVipVoiceSelected = voiceSelect && VIP_VOICE_SET.has(voiceSelect.value);

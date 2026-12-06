@@ -2235,7 +2235,41 @@ Upload your PDF or click "Convert PDF to Speech" below to experience natural, ex
       }
     }
 
-    textInput.addEventListener("input", updateStats);
+    function autoDetectScriptVoice(rawText) {
+      if (!voiceSelect || !rawText) return;
+      const sample = rawText.slice(0, 600);
+      const cur = voiceSelect.value || "";
+      const devCount = (sample.match(/[\u0900-\u097F]/g) || []).length;
+      const arCount = (sample.match(/[\u0600-\u06FF]/g) || []).length;
+      const kanaCount = (sample.match(/[\u3040-\u30FF]/g) || []).length;
+      const hanCount = (sample.match(/[\u4E00-\u9FFF]/g) || []).length;
+      const cyrCount = (sample.match(/[\u0400-\u04FF]/g) || []).length;
+      let target = null;
+      let label = "";
+      if (devCount >= 6 && !cur.startsWith("hf_") && !cur.startsWith("hm_")) {
+        target = "hf_alpha"; label = "🇮🇳 Hindi (Alpha)";
+      } else if (arCount >= 6 && !cur.startsWith("ar_") && !cur.startsWith("ur_")) {
+        const isUrdu = /[ٹڈڑںےہھپچگژ]/.test(sample);
+        target = isUrdu ? "ur_ayesha" : "ar_layla";
+        label = isUrdu ? "🇵🇰 Urdu (Ayesha)" : "🇸🇦 Arabic (Layla)";
+      } else if (kanaCount >= 3 && !cur.startsWith("jf_") && !cur.startsWith("jm_")) {
+        target = "jf_alpha"; label = "🇯🇵 Japanese (Alpha)";
+      } else if (hanCount >= 4 && kanaCount === 0 && !cur.startsWith("zf_") && !cur.startsWith("zm_")) {
+        target = "zf_xiaobei"; label = "🇨🇳 Chinese (Xiaobei)";
+      } else if (cyrCount >= 6 && !cur.startsWith("ru_")) {
+        target = "ru_elena"; label = "🇷🇺 Russian (Elena)";
+      }
+      if (target && voiceSelect.querySelector(`option[value="${target}"]`)) {
+        voiceSelect.value = target;
+        if (typeof lastUnlockedVoice !== "undefined") lastUnlockedVoice = target;
+        if (statusLabel) statusLabel.textContent = `✨ Auto-selected ${label} voice to match your script`;
+      }
+    }
+
+    textInput.addEventListener("input", () => {
+      updateStats();
+      autoDetectScriptVoice(textInput.value);
+    });
     if (quantSelect) {
       quantSelect.addEventListener("change", updateStats);
     }
@@ -2399,6 +2433,7 @@ The Recipient agrees that all proprietary information, algorithms, and source ma
         alert("Please enter or upload a PDF document first.");
         return;
       }
+      autoDetectScriptVoice(text);
 
       isStopping = false;
       streamPlaylist = [];
