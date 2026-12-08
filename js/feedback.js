@@ -670,8 +670,11 @@
         <label class="fb-field-label" for="fbMessageInput">Your Feedback or Details</label>
         <textarea id="fbMessageInput" class="fb-textarea" placeholder="${CATEGORY_META.feature.placeholder}"></textarea>
 
-        <label class="fb-field-label" for="fbEmailInput">Email <span style="color:#64748b;font-weight:400;">(optional — only if you'd like a reply)</span></label>
+        <label class="fb-field-label" for="fbEmailInput">Email <span style="color:#64748b;font-weight:400;">(optional — required if you want a written reply)</span></label>
         <input type="email" id="fbEmailInput" class="fb-input" placeholder="you@example.com" />
+        <div id="fbEmailNudge" style="display:none; margin: -6px 0 10px 0; font-size: 0.78rem; color: #fde047;">
+          💡 Asking a question? Enter your email above so we can reply! (For commercial &amp; YouTube rights, see <a href="terms.html" target="_blank" rel="noopener" style="color:#ffffff;text-decoration:underline;font-weight:600;">Terms &amp; Commercial License</a>.)
+        </div>
 
         <div class="fb-checkbox-row">
           <input type="checkbox" id="fbDiagCheckbox" checked />
@@ -699,7 +702,18 @@
     const catBtns = modalBackdrop.querySelectorAll(".fb-cat-btn");
     const msgInput = modalBackdrop.querySelector("#fbMessageInput");
     const emailInput = modalBackdrop.querySelector("#fbEmailInput");
+    const emailNudge = modalBackdrop.querySelector("#fbEmailNudge");
     const diagCheckbox = modalBackdrop.querySelector("#fbDiagCheckbox");
+
+    function updateEmailNudge() {
+      if (!emailNudge || !msgInput || !emailInput) return;
+      const txt = msgInput.value.trim();
+      const hasEmail = emailInput.value.trim().length > 0;
+      const looksLikeQuestion = /\?|please answer|can you|commercial|license|invoice|reply/i.test(txt);
+      emailNudge.style.display = (!hasEmail && looksLikeQuestion) ? "block" : "none";
+    }
+    msgInput.addEventListener("input", updateEmailNudge);
+    emailInput.addEventListener("input", updateEmailNudge);
     const submitQuickBtn = modalBackdrop.querySelector("#fbSubmitQuickBtn");
     const submitIcon = modalBackdrop.querySelector("#fbSubmitIcon");
     const submitText = modalBackdrop.querySelector("#fbSubmitText");
