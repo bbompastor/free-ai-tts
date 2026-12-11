@@ -11,6 +11,53 @@ let ttsInstance = null;
 let currentDtype = null;
 let currentDevice = null;
 
+// Native Piper VITS ONNX voice IDs (Arabic, German, Russian, Turkish, Indonesian) + legacy aliases.
+// Loaded lazily via ./piper-engine.js ONLY when a user selects one of these languages.
+const PIPER_VOICE_IDS = new Set([
+  // Arabic (ar_JO)
+  "ar_kareem", "ar_clartts", "ar_layla", "ar_omar", "ar_tariq",
+  // German (de_DE)
+  "de_kerstin", "de_thorsten", "de_thorsten_hd", "de_hanna", "de_lukas", "de_markus",
+  // Russian (ru_RU)
+  "ru_irina", "ru_dmitri", "ru_denis", "ru_ruslan", "ru_elena",
+  // Turkish (tr_TR)
+  "tr_dfki", "tr_elif", "tr_emre",
+  // Indonesian (id_ID)
+  "id_news", "id_putri", "id_budi"
+]);
+
+let piperEnginePromise = null;
+function isPiperVoiceId(voiceId) {
+  return !!voiceId && PIPER_VOICE_IDS.has(voiceId);
+}
+function getPiperEngine() {
+  if (!piperEnginePromise) {
+    piperEnginePromise = import("./piper-engine.js?v=1");
+  }
+  return piperEnginePromise;
+}
+
+/**
+ * Simple linear PCM resampler used only when a multi-speaker script mixes
+ * Piper (22,050 Hz) and Kokoro (24,000 Hz) voices in the same job.
+ */
+function resampleFloat32(pcm, fromRate, toRate) {
+  if (!pcm || pcm.length === 0 || !fromRate || !toRate || fromRate === toRate) {
+    return pcm;
+  }
+  const ratio = fromRate / toRate;
+  const outLen = Math.max(1, Math.round(pcm.length / ratio));
+  const out = new Float32Array(outLen);
+  for (let i = 0; i < outLen; i++) {
+    const srcIdx = i * ratio;
+    const i0 = Math.floor(srcIdx);
+    const i1 = Math.min(i0 + 1, pcm.length - 1);
+    const frac = srcIdx - i0;
+    out[i] = pcm[i0] * (1 - frac) + pcm[i1] * frac;
+  }
+  return out;
+}
+
 const STYLE_DIM = 256;
 const VOICE_URLS = [
   "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/voices",
@@ -3167,6 +3214,18 @@ const SPEAKER_NAME_TO_VOICE = {
   "gongitsune": "jf_gongitsune", "nezumi": "jf_nezumi", "tebukuro": "jf_tebukuro",
   "xiaobei": "zf_xiaobei", "xiaoni": "zf_xiaoni", "xiaoxiao": "zf_xiaoxiao", "xiaoyi": "zf_xiaoyi",
   "yunjian": "zm_yunjian", "yunxi": "zm_yunxi", "yunxia": "zm_yunxia", "yunyang": "zm_yunyang",
+  // Native Piper ONNX voices (Arabic, German, Russian, Turkish, Indonesian)
+  "kareem": "ar_kareem", "ar_kareem": "ar_kareem", "ar_layla": "ar_kareem", "ar_omar": "ar_kareem",
+  "tariq": "ar_clartts", "ar_clartts": "ar_clartts", "ar_tariq": "ar_clartts",
+  "kerstin": "de_kerstin", "de_kerstin": "de_kerstin", "hanna": "de_kerstin", "de_hanna": "de_kerstin",
+  "thorsten": "de_thorsten", "de_thorsten": "de_thorsten", "lukas": "de_thorsten", "de_lukas": "de_thorsten",
+  "de_thorsten_hd": "de_thorsten_hd", "markus": "de_thorsten_hd", "de_markus": "de_thorsten_hd",
+  "irina": "ru_irina", "ru_irina": "ru_irina", "elena": "ru_irina", "ru_elena": "ru_irina",
+  "dmitri": "ru_dmitri", "ru_dmitri": "ru_dmitri",
+  "denis": "ru_denis", "ru_denis": "ru_denis",
+  "ruslan": "ru_ruslan", "ru_ruslan": "ru_ruslan",
+  "kerem": "tr_dfki", "tr_dfki": "tr_dfki", "elif": "tr_dfki", "tr_elif": "tr_dfki", "emre": "tr_dfki", "tr_emre": "tr_dfki",
+  "putri": "id_news", "id_news": "id_news", "id_putri": "id_news", "budi": "id_news", "id_budi": "id_news",
   "host": "af_heart", "guest": "am_adam", "narrator": "bm_george", "speaker 1": "af_heart", "speaker 2": "am_adam"
 };
 
@@ -3432,8 +3491,24 @@ self.onmessage = async (e) => {
 
   if (type === "preload") {
     try {
-      await getOrInitTTS(dtype || "wasm-q4");
-      self.postMessage({ status: "ready", id });
+      if (isPiperVoiceId(voice)) {
+        const piper = await getPiperEngine();
+        await piper.preloadPiperVoice(voice, (prog) => {
+          if (prog.status === "ready") {
+            self.postMessage({ status: "device_ready", device: "piper-onnx", dtype: "native" });
+          } else {
+            self.postMessage({
+              status: "progress",
+              id,
+              data: { percent: prog.percent ?? 0, message: prog.message || "Loading native voice..." }
+            });
+          }
+        });
+        self.postMessage({ status: "ready", id, engine: "piper-onnx" });
+      } else {
+        await getOrInitTTS(dtype || "wasm");
+        self.postMessage({ status: "ready", id, engine: currentDevice || "wasm" });
+      }
     } catch (err) {
       self.postMessage({ status: "error", id, message: err.message || String(err) });
     }
@@ -3445,37 +3520,70 @@ self.onmessage = async (e) => {
     cancelRequested = false;
 
     try {
-      let tts = await getOrInitTTS(dtype || "wasm-q4");
       const startTime = performance.now();
       const speedValue = speed ? Math.max(0.5, Math.min(2.0, parseFloat(speed))) : 1.0;
-
-      // Dynamic chunk sizing:
-      // - Mobile WebGPU: 130 chars keeps transient GPU activation tensors small so mobile Safari/Chrome never exceed per-tab memory limits
-      // - Desktop WebGPU: 300 chars keeps long literary/academic sentences unbroken while staying well under Kokoro's 510-token cap
-      // - WASM CPU: 90-char first chunk for instant streaming start, then 340 chars so multi-clause sentences synthesize in one continuous breath.
-      const isMobileGpu = currentDevice === "webgpu" && dtype === "webgpu-mobile";
-      const targetMaxChars = isMobileGpu ? 130 : (currentDevice === "webgpu" ? 300 : 340);
-      const firstChunkMaxChars = currentDevice === "webgpu" ? (isMobileGpu ? 90 : 140) : 90;
       const selectedVoice = voice || "af_heart";
+      const requestedDtype = dtype || "wasm";
+
+      // Preliminary chunking using engine-aware limits:
+      // - Native Piper VITS ONNX: 110-char first chunk for fast streaming start, then 280 chars
+      // - Mobile WebGPU Kokoro: 130 chars keeps transient GPU activation tensors small
+      // - Desktop WebGPU Kokoro: 300 chars keeps long sentences unbroken under Kokoro's 510-token cap
+      // - WASM CPU Kokoro: 90-char first chunk, then 340 chars
+      const primaryIsPiper = isPiperVoiceId(selectedVoice);
+      const isMobileGpuReq = requestedDtype === "webgpu-mobile";
+      const isWebGpuReq = requestedDtype === "webgpu" || isMobileGpuReq;
+      const targetMaxChars = primaryIsPiper ? 280 : (isMobileGpuReq ? 130 : (isWebGpuReq ? 300 : 340));
+      const firstChunkMaxChars = primaryIsPiper ? 110 : (isWebGpuReq ? (isMobileGpuReq ? 90 : 140) : 90);
       const chunkItems = buildChunksWithSpeakers(text, selectedVoice, targetMaxChars, firstChunkMaxChars);
       if (chunkItems.length === 0) {
         throw new Error("Please enter text to synthesize.");
       }
 
-      // Only add initial VRAM breather when using WebGPU
-      if (currentDevice === "webgpu") {
+      const needsPiper = chunkItems.some((c) => isPiperVoiceId(c.voice));
+      const needsKokoro = chunkItems.some((c) => !isPiperVoiceId(c.voice));
+
+      let tts = null;
+      let piper = null;
+
+      if (needsPiper) {
+        piper = await getPiperEngine();
+        const firstPiperVoice = chunkItems.find((c) => isPiperVoiceId(c.voice))?.voice || selectedVoice;
+        await piper.preloadPiperVoice(firstPiperVoice, (prog) => {
+          if (prog.status === "ready") {
+            self.postMessage({ status: "device_ready", device: "piper-onnx", dtype: "native" });
+          } else {
+            self.postMessage({
+              status: "progress",
+              id,
+              data: { percent: prog.percent ?? 0, message: prog.message || "Downloading native neural voice..." }
+            });
+          }
+        });
+        self.postMessage({ status: "device_ready", device: "piper-onnx", dtype: "native" });
+      }
+
+      if (needsKokoro) {
+        tts = await getOrInitTTS(requestedDtype);
+      }
+
+      const isMobileGpu = currentDevice === "webgpu" && requestedDtype === "webgpu-mobile";
+
+      // Only add initial VRAM breather when using WebGPU Kokoro
+      if (needsKokoro && currentDevice === "webgpu") {
         await new Promise((resolve) => setTimeout(resolve, isMobileGpu ? 60 : 25));
       }
 
       const audioSegments = [];
       const srtEntries = [];
       let cumulativeSamples = 0;
-      let sampleRate = 24000;
+      let sampleRate = null;
 
       for (let i = 0; i < chunkItems.length; i++) {
         // Check if user requested cancellation
         if (cancelRequested || currentJobId !== id) {
           if (audioSegments.length > 0) {
+            const activeRate = sampleRate || 24000;
             const totalSamples = audioSegments.reduce((acc, seg) => acc + seg.length, 0);
             const combinedBuffer = new Float32Array(totalSamples);
             let offset = 0;
@@ -3483,8 +3591,8 @@ self.onmessage = async (e) => {
               combinedBuffer.set(seg, offset);
               offset += seg.length;
             }
-            const partialBlob = createWavBlob(combinedBuffer, sampleRate);
-            const partialDuration = (totalSamples / sampleRate).toFixed(1);
+            const partialBlob = createWavBlob(combinedBuffer, activeRate);
+            const partialDuration = (totalSamples / activeRate).toFixed(1);
             self.postMessage({
               status: "cancelled",
               id,
@@ -3527,22 +3635,26 @@ self.onmessage = async (e) => {
         });
 
         let res;
-        try {
-          res = await generateChunkWithVoiceOrBlend(
-            tts,
-            chunk,
-            chunkVoice,
-            speedValue,
-            blendVoice,
-            blendWeight
-          );
-        } catch (chunkErr) {
-          // If WebGPU fails during shader execution, automatically fall back to fast WASM q8
-          if (currentDevice === "webgpu") {
-            console.warn("WebGPU inference failed, switching to WASM Fast Mode:", chunkErr);
-            ttsInstance = null;
-            currentDtype = null;
-            tts = await getOrInitTTS("wasm");
+        if (isPiperVoiceId(chunkVoice)) {
+          if (!piper) {
+            piper = await getPiperEngine();
+          }
+          res = await piper.generatePiperChunk(chunk, chunkVoice, speedValue, (prog) => {
+            if (prog.status === "ready") {
+              self.postMessage({ status: "device_ready", device: "piper-onnx", dtype: "native" });
+            } else {
+              self.postMessage({
+                status: "progress",
+                id,
+                data: { percent: prog.percent ?? 0, message: prog.message || "Downloading native neural voice..." }
+              });
+            }
+          });
+        } else {
+          if (!tts) {
+            tts = await getOrInitTTS(requestedDtype);
+          }
+          try {
             res = await generateChunkWithVoiceOrBlend(
               tts,
               chunk,
@@ -3551,18 +3663,40 @@ self.onmessage = async (e) => {
               blendVoice,
               blendWeight
             );
-          } else {
-            throw chunkErr;
+          } catch (chunkErr) {
+            // If WebGPU fails during shader execution, automatically fall back to fast WASM q8
+            if (currentDevice === "webgpu") {
+              console.warn("WebGPU inference failed, switching to WASM Fast Mode:", chunkErr);
+              ttsInstance = null;
+              currentDtype = null;
+              tts = await getOrInitTTS("wasm");
+              res = await generateChunkWithVoiceOrBlend(
+                tts,
+                chunk,
+                chunkVoice,
+                speedValue,
+                blendVoice,
+                blendWeight
+              );
+            } else {
+              throw chunkErr;
+            }
           }
         }
 
-        if (res.sampling_rate) {
-          sampleRate = res.sampling_rate;
+        const chunkRate = res.sampling_rate || 24000;
+        if (sampleRate === null) {
+          sampleRate = chunkRate;
         }
 
-        if (res.audio && res.audio.length > 0) {
-          // Trim excess leading/trailing dead air baked into Kokoro chunk edges so adjacent chunks flow naturally
-          let trimmedAudio = res.audio;
+        let chunkAudio = res.audio;
+        if (chunkAudio && chunkAudio.length > 0 && chunkRate !== sampleRate) {
+          chunkAudio = resampleFloat32(chunkAudio, chunkRate, sampleRate);
+        }
+
+        if (chunkAudio && chunkAudio.length > 0) {
+          // Trim excess leading/trailing dead air baked into chunk edges so adjacent chunks flow naturally
+          let trimmedAudio = chunkAudio;
           const silenceThresh = 0.0025;
           let firstVoiceIdx = 0;
           while (firstVoiceIdx < trimmedAudio.length && Math.abs(trimmedAudio[firstVoiceIdx]) < silenceThresh) {
@@ -3620,11 +3754,12 @@ self.onmessage = async (e) => {
 
         // Cooperative GPU & CPU yield between chunks:
         if (i < chunkItems.length - 1) {
-          const yieldMs = isMobileGpu ? 140 : (currentDevice === "webgpu" ? 70 : 5);
+          const yieldMs = needsKokoro && isMobileGpu ? 140 : (needsKokoro && currentDevice === "webgpu" ? 70 : 5);
           await new Promise((resolve) => setTimeout(resolve, yieldMs));
         }
       }
 
+      const finalRate = sampleRate || 24000;
       const totalSamples = audioSegments.reduce((acc, seg) => acc + seg.length, 0);
       if (audioSegments.length === 0 || totalSamples === 0) {
         throw new Error("Neural synthesis produced empty audio. Please check your text or try CPU Safe Mode.");
@@ -3636,9 +3771,9 @@ self.onmessage = async (e) => {
         offset += seg.length;
       }
 
-      const totalDurationSec = (totalSamples / sampleRate).toFixed(1);
+      const totalDurationSec = (totalSamples / finalRate).toFixed(1);
       const elapsed = ((performance.now() - startTime) / 1000).toFixed(2);
-      const blob = createWavBlob(combinedBuffer, sampleRate);
+      const blob = createWavBlob(combinedBuffer, finalRate);
       const srtContent = srtEntries.join("\n");
 
       self.postMessage({
@@ -3649,6 +3784,7 @@ self.onmessage = async (e) => {
         elapsed,
         totalDuration: totalDurationSec,
         chunksProcessed: chunkItems.length,
+        engine: needsPiper && !needsKokoro ? "piper-onnx" : (currentDevice || "wasm"),
         message: `Generated ${totalDurationSec}s of audio in ${elapsed}s`
       });
     } catch (err) {

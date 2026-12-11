@@ -249,32 +249,31 @@ Paste your script, article, or study notes here, choose your preferred voice, an
               <option value="zm_yunxia" data-vip="true">🔒 🇨🇳 Yunxia (Male Energetic · VIP)</option>
               <option value="zm_yunyang" data-vip="true">🔒 🇨🇳 Yunyang (Male Professional Anchor · VIP)</option>
             </optgroup>
-            <optgroup label="🇩🇪 German (Deutschland / DACH — Deutsch)">
-              <option value="de_hanna">🇩🇪 Hanna (Female Natural &amp; Clear · DE-DE)</option>
-              <option value="de_lukas" data-vip="true">🔒 🇩🇪 Lukas (Male Articulate Presenter · VIP)</option>
-              <option value="de_markus" data-vip="true">🔒 🇩🇪 Markus (Male Deep Documentary · VIP)</option>
+            <optgroup label="🇩🇪 German (Deutschland / DACH — Native Neural)">
+              <option value="de_kerstin">🇩🇪 Kerstin (Native German Female · DE-DE)</option>
+              <option value="de_thorsten" data-vip="true">🔒 🇩🇪 Thorsten (Native German Male · VIP)</option>
+              <option value="de_thorsten_hd" data-vip="true">🔒 🇩🇪 Thorsten HD (Native Studio Male · VIP)</option>
             </optgroup>
             <optgroup label="🇵🇰 Urdu (Pakistan — اردو &amp; Roman Urdu)">
               <option value="ur_ayesha">🇵🇰 Ayesha (Female Natural &amp; Expressive · UR-PK)</option>
               <option value="ur_hamza" data-vip="true">🔒 🇵🇰 Hamza (Male Deep Narrator · VIP)</option>
               <option value="ur_bilal" data-vip="true">🔒 🇵🇰 Bilal (Male Articulate Presenter · VIP)</option>
             </optgroup>
-            <optgroup label="🇸🇦 Arabic (Standard &amp; Gulf/Maghreb — العربية)">
-              <option value="ar_layla">🇸🇦 Layla (Female Studio Narrator · AR)</option>
-              <option value="ar_omar" data-vip="true">🔒 🇸🇦 Omar (Male Clear Presenter · VIP)</option>
-              <option value="ar_tariq" data-vip="true">🔒 🇸🇦 Tariq (Male Deep Documentary · VIP)</option>
+            <optgroup label="🇸🇦 Arabic (Standard &amp; Classical — العربية Native Neural)">
+              <option value="ar_kareem">🇸🇦 Kareem (Native Arabic Neural Male · MSA)</option>
+              <option value="ar_clartts" data-vip="true">🔒 🇸🇦 Tariq (Native Classical Arabic Audiobook · VIP)</option>
             </optgroup>
-            <optgroup label="🇮🇩 Indonesian &amp; Malay (Bahasa Indonesia / Melayu)">
-              <option value="id_putri">🇮🇩 Putri (Female Natural &amp; Warm · ID-ID)</option>
-              <option value="id_budi" data-vip="true">🔒 🇮🇩 Budi (Male Professional Presenter · VIP)</option>
+            <optgroup label="🇮🇩 Indonesian &amp; Malay (Bahasa Indonesia — Native Neural)">
+              <option value="id_news">🇮🇩 Putri (Native Indonesian Neural · ID-ID)</option>
             </optgroup>
-            <optgroup label="🇹🇷 Turkish (Türkiye — Türkçe)">
-              <option value="tr_elif">🇹🇷 Elif (Female Expressive Narrator · TR-TR)</option>
-              <option value="tr_emre" data-vip="true">🔒 🇹🇷 Emre (Male Studio Presenter · VIP)</option>
+            <optgroup label="🇹🇷 Turkish (Türkiye — Türkçe Native Neural)">
+              <option value="tr_dfki">🇹🇷 Kerem (Native Turkish Neural Male · TR-TR)</option>
             </optgroup>
-            <optgroup label="🇷🇺 Russian (Русский)">
-              <option value="ru_elena">🇷🇺 Elena (Female Clear Studio Voice · RU-RU)</option>
-              <option value="ru_dmitri" data-vip="true">🔒 🇷🇺 Dmitri (Male Deep Narrator · VIP)</option>
+            <optgroup label="🇷🇺 Russian (Русский — Native Neural)">
+              <option value="ru_irina">🇷🇺 Irina (Native Russian Female · RU-RU)</option>
+              <option value="ru_dmitri" data-vip="true">🔒 🇷🇺 Dmitri (Native Russian Male · VIP)</option>
+              <option value="ru_denis" data-vip="true">🔒 🇷🇺 Denis (Native Russian Presenter Male · VIP)</option>
+              <option value="ru_ruslan" data-vip="true">🔒 🇷🇺 Ruslan (Native Russian Deep Narrator · VIP)</option>
             </optgroup>
           </select>
         </div>
@@ -893,14 +892,14 @@ if (devCount >= 6 && !cur.startsWith("hf_") && !cur.startsWith("hm_")) {
 target = "hf_alpha"; label = "🇮🇳 Hindi (Alpha)";
 } else if (arCount >= 6 && !cur.startsWith("ar_") && !cur.startsWith("ur_")) {
 const isUrdu = /[ٹڈڑںےہھپچگژ]/.test(sample);
-target = isUrdu ? "ur_ayesha" : "ar_layla";
-label = isUrdu ? "🇵🇰 Urdu (Ayesha)" : "🇸🇦 Arabic (Layla)";
+target = isUrdu ? "ur_ayesha" : "ar_kareem";
+label = isUrdu ? "🇵🇰 Urdu (Ayesha)" : "🇸🇦 Arabic (Kareem Native)";
 } else if (kanaCount >= 3 && !cur.startsWith("jf_") && !cur.startsWith("jm_")) {
 target = "jf_alpha"; label = "🇯🇵 Japanese (Alpha)";
 } else if (hanCount >= 4 && kanaCount === 0 && !cur.startsWith("zf_") && !cur.startsWith("zm_")) {
 target = "zf_xiaobei"; label = "🇨🇳 Chinese (Xiaobei)";
 } else if (cyrCount >= 6 && !cur.startsWith("ru_")) {
-target = "ru_elena"; label = "🇷🇺 Russian (Elena)";
+target = "ru_irina"; label = "🇷🇺 Russian (Irina Native)";
 }
 if (target && voiceSelect.querySelector(`option[value="${target}"]`)) {
 voiceSelect.value = target;
@@ -983,15 +982,15 @@ voiceSelect.value = "hf_alpha";
 } else if (key === "urdu") {
 voiceSelect.value = "ur_ayesha";
 } else if (key === "german") {
-voiceSelect.value = "de_hanna";
+voiceSelect.value = "de_kerstin";
 } else if (key === "arabic") {
-voiceSelect.value = "ar_layla";
+voiceSelect.value = "ar_kareem";
 } else if (key === "indonesian") {
-voiceSelect.value = "id_putri";
+voiceSelect.value = "id_news";
 } else if (key === "turkish") {
-voiceSelect.value = "tr_elif";
+voiceSelect.value = "tr_dfki";
 } else if (key === "russian") {
-voiceSelect.value = "ru_elena";
+voiceSelect.value = "ru_irina";
 } else if (key === "japanese") {
 voiceSelect.value = "jf_alpha";
 } else if (key === "chinese") {
@@ -1245,14 +1244,16 @@ audioDuration.textContent = `⏳ Buffering Part ${nextIndex + 1} of ${tot}...`;
 });
 function getWorker() {
 if (worker) return worker;
-worker = new Worker("./js/tts.worker.js?v=19", { type: "module" });
+worker = new Worker("./js/tts.worker.js?v=20", { type: "module" });
 worker.onmessage = (e) => {
 if (isStopping) return;
 const { status, data, blob, srtContent, partialBlob, partialDuration, elapsed, totalDuration, chunksProcessed, totalChunks, message, percent, current, total, chunkIndex, chunkBlob, chunkDuration } = e.data;
 if (status === "device_ready") {
 const dev = e.data.device;
 const dt = e.data.dtype ? e.data.dtype.toUpperCase() : "";
-if (dev === "webgpu") {
+if (dev === "piper-onnx") {
+deviceEngine.textContent = "Engine: Piper Native Neural ONNX (22kHz ⚡)";
+} else if (dev === "webgpu") {
 deviceEngine.textContent = `Engine: WebGPU (${dt} Hardware Accelerated 🚀)`;
 } else if (dt === "Q4") {
 deviceEngine.textContent = `Engine: Turbo Mode SIMD (${dt} ⚡⚡)`;
@@ -1457,6 +1458,7 @@ try {
 const ttsWorker = getWorker();
 ttsWorker.postMessage({
 type: "preload",
+voice: voiceSelect ? voiceSelect.value : "af_heart",
 dtype: quantSelect ? quantSelect.value : "wasm",
 id: Date.now()
 });
@@ -1480,12 +1482,10 @@ const VIP_VOICE_SET = new Set([
 "hf_beta", "hm_omega", "hm_psi",
 "jf_gongitsune", "jf_nezumi", "jf_tebukuro", "jm_kumo",
 "zf_xiaoni", "zf_xiaoxiao", "zf_xiaoyi", "zm_yunjian", "zm_yunxi", "zm_yunxia", "zm_yunyang",
-"de_lukas", "de_markus",
+"de_thorsten", "de_thorsten_hd",
 "ur_hamza", "ur_bilal",
-"ar_omar", "ar_tariq",
-"id_budi",
-"tr_emre",
-"ru_dmitri"
+"ar_clartts",
+"ru_dmitri", "ru_denis", "ru_ruslan"
 ]);
 let lastUnlockedVoice = "af_heart";
 
