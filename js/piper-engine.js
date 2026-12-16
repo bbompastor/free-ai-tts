@@ -108,6 +108,15 @@ export const PIPER_VOICES = {
     lang: "id",
     label: "Indonesian · Putri",
     sizeMB: 60
+  },
+
+  // 🇵🇹 European Portuguese (Portugal — Native Piper PT-PT)
+  pt_tugao: {
+    id: "pt_PT-tugao-medium",
+    path: "pt/pt_PT/tug%C3%A3o/medium/pt_PT-tug%C3%A3o-medium.onnx",
+    lang: "pt",
+    label: "Portuguese Portugal · Miguel",
+    sizeMB: 60
   }
 };
 

@@ -23,7 +23,9 @@ const PIPER_VOICE_IDS = new Set([
   // Turkish (tr_TR)
   "tr_dfki", "tr_elif", "tr_emre",
   // Indonesian (id_ID)
-  "id_news", "id_putri", "id_budi"
+  "id_news", "id_putri", "id_budi",
+  // European Portuguese Native Piper (pt_PT)
+  "pt_tugao"
 ]);
 
 let piperEnginePromise = null;
@@ -32,7 +34,7 @@ function isPiperVoiceId(voiceId) {
 }
 function getPiperEngine() {
   if (!piperEnginePromise) {
-    piperEnginePromise = import("./piper-engine.js?v=1");
+    piperEnginePromise = import("./piper-engine.js?v=2");
   }
   return piperEnginePromise;
 }
@@ -218,7 +220,7 @@ const PT_PT_LEXICON = {
   "muito": "mˈũj̃tu", "muita": "mˈũj̃tɐ", "muitos": "mˈũj̃tuʃ", "muitas": "mˈũj̃tɐʃ",
   "pouco": "pˈoku", "pouca": "pˈokɐ", "poucos": "pˈokuʃ", "poucas": "pˈokɐʃ",
   "mais": "mˈajʃ", "menos": "mˈenuʃ", "tão": "tˈɐ̃w̃", "tanto": "tˈɐ̃tu", "tanta": "tˈɐ̃tɐ",
-  "algum": "aɫɡˈũ", "alguma": "aɫɡˈumɐ", "alguns": "aɫɡˈũʃ", "algumas": "aɫɡˈumɐʃ", "alguém": "aɫɡˈɐ̃j̃",
+  "algum": "alɡˈũ", "alguma": "alɡˈumɐ", "alguns": "alɡˈũʃ", "algumas": "alɡˈumɐʃ", "alguém": "alɡˈɐ̃j̃",
   "nenhum": "nɨɲˈũ", "nenhuma": "nɨɲˈumɐ", "ninguém": "nĩɡˈɐ̃j̃", "nada": "nˈadɐ", "cada": "kˈadɐ",
   // Common verbs & irregular vowel apertures
   "ser": "sˈeɾ", "sou": "sˈo", "és": "ˈɛʃ", "é": "ˈɛ", "somos": "sˈomuʃ", "são": "sˈɐ̃w̃",
@@ -264,6 +266,27 @@ const PT_PT_LEXICON = {
   "máximo": "mˈasimu", "máxima": "mˈasimɐ", "mínimo": "mˈinimu", "mínima": "mˈinimɐ",
   "auxílio": "awsˈilju", "táxi": "tˈaksi", "fixo": "fˈiksu", "fixa": "fˈiksɐ",
   "complexo": "kõplˈɛksu", "complexa": "kõplˈɛksɐ", "fluxo": "flˈuksu",
+  // High-frequency PT-PT open /ɛ/ & /ɔ/ words and irregular pronunciations
+  "obra": "ˈɔbɾɐ", "obras": "ˈɔbɾɐʃ", "velho": "vˈɛʎu", "velha": "vˈɛʎɐ", "velhos": "vˈɛʎuʃ", "velhas": "vˈɛʎɐʃ",
+  "mulher": "muʎˈɛɾ", "mulheres": "muʎˈɛɾɨʃ", "qualquer": "kwɐlkˈɛɾ", "colher": "kuʎˈɛɾ", "talher": "tɐʎˈɛɾ",
+  "homem": "ˈɔmɐ̃j̃", "homens": "ˈɔmɐ̃j̃ʃ", "fome": "fˈɔmɨ", "nome": "nˈomɨ", "nomes": "nˈomɨʃ",
+  "selva": "sˈɛlvɐ", "selvas": "sˈɛlvɐʃ", "pele": "pˈɛlɨ", "neve": "nˈɛvɨ", "breve": "bɾˈɛvɨ", "leve": "lˈɛvɨ", "greve": "ɡɾˈɛvɨ",
+  "pedra": "pˈɛdɾɐ", "pedras": "pˈɛdɾɐʃ", "regra": "ʁˈɛɡɾɐ", "regras": "ʁˈɛɡɾɐʃ", "febre": "fˈɛbɾɨ", "lebre": "lˈɛbɾɨ",
+  "peça": "pˈɛsɐ", "peças": "pˈɛsɐʃ", "inveja": "ĩvˈɛʒɐ", "excesso": "iʃsˈɛsu", "exceto": "iʃsˈɛtu",
+  "mestre": "mˈɛʃtɾɨ", "mestres": "mˈɛʃtɾɨʃ", "semestre": "sɨmˈɛʃtɾɨ", "terrestre": "tɨʁˈɛʃtɾɨ", "silvestre": "silvˈɛʃtɾɨ",
+  "orquestra": "ɔɾkˈɛʃtɾɐ", "palestra": "pɐlˈɛʃtɾɐ", "ideia": "idˈɐjɐ", "ideias": "idˈɐjɐʃ",
+  "joia": "ʒˈɔjɐ", "joias": "ʒˈɔjɐʃ", "herói": "iɾˈɔj", "heróis": "iɾˈɔjʃ",
+  "luis": "luˈiʃ", "luís": "luˈiʃ", "redor": "ʁɨdˈɔɾ", "arroz": "ɐʁˈoʃ",
+  "corpos": "kˈɔɾpuʃ", "fogos": "fˈɔɡuʃ", "esforços": "iʃfˈɔɾsuʃ", "socorro": "sukˈoʁu",
+  "pobre": "pˈɔbɾɨ", "pobres": "pˈɔbɾɨʃ", "nobre": "nˈɔbɾɨ", "nobres": "nˈɔbɾɨʃ", "cobre": "kˈɔbɾɨ",
+  "sobra": "sˈɔbɾɐ", "sobras": "sˈɔbɾɐʃ", "cobra": "kˈɔbɾɐ", "cobras": "kˈɔbɾɐʃ", "dobro": "dˈobɾu",
+  "moda": "mˈɔdɐ", "roda": "ʁˈɔdɐ", "rodas": "ʁˈɔdɐʃ", "corda": "kˈɔɾdɐ", "cordas": "kˈɔɾdɐʃ",
+  "costa": "kˈɔʃtɐ", "costas": "kˈɔʃtɐʃ", "proposta": "pɾupˈɔʃtɐ", "resposta": "ʁɨʃpˈɔʃtɐ", "aposta": "ɐpˈɔʃtɐ",
+  "escola": "iʃkˈɔlɐ", "escolas": "iʃkˈɔlɐʃ", "bola": "bˈɔlɐ", "bolas": "bˈɔlɐʃ", "prova": "pɾˈɔvɐ", "provas": "pɾˈɔvɐʃ",
+  "volta": "vˈɔltɐ", "voltas": "vˈɔltɐʃ", "nota": "nˈɔtɐ", "notas": "nˈɔtɐʃ", "troca": "tɾˈɔkɐ", "rocha": "ʁˈɔʃɐ",
+  "bloco": "blˈɔku", "foco": "fˈɔku", "voto": "vˈɔtu", "votos": "vˈɔtuʃ", "foto": "fˈɔtu", "fotos": "fˈɔtuʃ",
+  "boca": "bˈokɐ", "gosto": "ɡˈoʃtu", "rosto": "ʁˈoʃtu", "agosto": "ɐɡˈoʃtu",
+  "trouxe": "tɾˈosɨ", "trouxeram": "tɾosˈɛɾɐ̃w̃", "trouxessem": "tɾosˈɛsɐ̃j̃",
   "puretts": "pˈuɾɨ tˈe tˈe ˈɛsɨ",
   "tts": "tˈe tˈe ˈɛsɨ",
   "ai": "ˈaj", "ia": "ˈi ˈa", "pdf": "pˈe dˈe ˈɛfɨ", "mp3": "ˈɛmɨ pˈe tɾˈeʃ", "wav": "wˈav",
@@ -336,13 +359,16 @@ function phonemizePortugueseWord(rawWord, isBrazil = false) {
   const isVowelChar = (c) => Boolean(c) && "aáàâãeéêiíoóôõuú".includes(c);
   const hasAccent = (c) => Boolean(c) && "áàâãéêíóôõú".includes(c);
 
+  // Words/stems where 'u' in qu/gu before e/i is pronounced /w/ (e.g. frequente, consequência, tranquilo, aguentar)
+  const hasPronouncedQuGuW = /(?:frequen|consequ|cinquen|tranquil|sequestr|eloquen|delinqu|sequên|sequen|equestr|bilíngu|linguiç|aguent|argui|unguent|antiguid|ambiguid|pinguim)/.test(w);
+
   // 1. Identify vowel nuclei indices to determine primary stress position in Portuguese
   const vowelIndices = [];
   for (let i = 0; i < len; i++) {
     const c = chars[i];
     const prev = i > 0 ? chars[i - 1] : "";
     const next = i + 1 < len ? chars[i + 1] : "";
-    // Skip silent 'u' in qu/gu before e/i
+    // Skip 'u' in qu/gu before e/i when finding syllable nuclei (even when pronounced /w/, it is a glide, never the vowel peak)
     if (c === "u" && (prev === "q" || prev === "g") && (next === "e" || next === "é" || next === "ê" || next === "i" || next === "í")) {
       continue;
     }
@@ -364,9 +390,25 @@ function phonemizePortugueseWord(rawWord, isBrazil = false) {
     const nextVIdx = idx + 1 < vowelIndices.length ? vowelIndices[idx + 1] : -1;
     if (nextVIdx === vIdx + 1) {
       const nextC = chars[nextVIdx];
-      // Falling diphthongs or nasal diphthongs stay in one syllable nucleus unless second vowel has an acute/circumflex accent
+      const afterNext = nextVIdx + 1 < len ? chars[nextVIdx + 1] : "";
+      const afterNext2 = nextVIdx + 2 < len ? chars[nextVIdx + 2] : "";
+      // Hiatus guards in Portuguese:
+      // 1. -uiu at word end (construiu, incluiu, concluiu) -> u + iw (NOT uj + u)
+      const isUiuEnding = c === "u" && nextC === "i" && afterNext === "u" && nextVIdx + 2 === len;
+      // 2. Vowel + i/u before 'nh' (rainha, moinho, bainha) -> hiatus
+      const beforeNh = afterNext === "n" && afterNext2 === "h";
+      // 3. Vowel + i/u before word-final r, z, l, m, n (sair, cair, construir, juiz, raiz, raul, ruim, caim) -> hiatus
+      const beforeFinalCoda = (nextC === "i" || nextC === "u") && nextVIdx + 2 === len && "rzlmn".includes(afterNext);
+      // 4. Prefix reun- (reunir, reunião, reunido) -> hiatus e + u
+      const isReunPrefix = c === "e" && nextC === "u" && vIdx === 1 && chars[0] === "r" && afterNext === "n";
+
+      // Falling diphthongs or nasal diphthongs stay in one syllable nucleus unless second vowel has an accent or hiatus guard triggers
       const formsDiphthong =
         !hasAccent(nextC) &&
+        !isUiuEnding &&
+        !beforeNh &&
+        !beforeFinalCoda &&
+        !isReunPrefix &&
         (("aáâãeéêoóôõu".includes(c) && (nextC === "i" || nextC === "u")) ||
           (c === "ã" && (nextC === "e" || nextC === "o")) ||
           (c === "õ" && nextC === "e") ||
@@ -454,7 +496,7 @@ function phonemizePortugueseWord(rawWord, isBrazil = false) {
       continue;
     }
     if (c === "q" && next === "u") {
-      if (next2 === "e" || next2 === "é" || next2 === "ê" || next2 === "i" || next2 === "í") {
+      if ((next2 === "e" || next2 === "é" || next2 === "ê" || next2 === "i" || next2 === "í") && !hasPronouncedQuGuW) {
         ipa += "k";
         i += 2;
       } else {
@@ -464,7 +506,7 @@ function phonemizePortugueseWord(rawWord, isBrazil = false) {
       continue;
     }
     if (c === "g" && next === "u") {
-      if (next2 === "e" || next2 === "é" || next2 === "ê" || next2 === "i" || next2 === "í") {
+      if ((next2 === "e" || next2 === "é" || next2 === "ê" || next2 === "i" || next2 === "í") && !hasPronouncedQuGuW) {
         ipa += "ɡ";
         i += 2;
       } else {
@@ -521,8 +563,15 @@ function phonemizePortugueseWord(rawWord, isBrazil = false) {
       continue;
     }
 
-    // Oral diphthongs (vowel + i/u in same nucleus)
-    if (isVowelChar(c) && (next === "i" || next === "u") && !hasAccent(next)) {
+    // Oral diphthongs (vowel + i/u in same nucleus, respecting Portuguese hiatus guards)
+    const afterDiphthong = i + 2 < len ? chars[i + 2] : "";
+    const afterDiphthong2 = i + 3 < len ? chars[i + 3] : "";
+    const isHiatusHere =
+      (c === "u" && next === "i" && afterDiphthong === "u" && i + 3 === len) ||
+      (afterDiphthong === "n" && afterDiphthong2 === "h") ||
+      ((next === "i" || next === "u") && i + 3 === len && "rzlmn".includes(afterDiphthong)) ||
+      (c === "e" && next === "u" && i === 1 && prev === "r" && afterDiphthong === "n");
+    if (isVowelChar(c) && (next === "i" || next === "u") && !hasAccent(next) && !isHiatusHere) {
       // European Portuguese "-ei-" centralized diphthong -> ɐj (e.g. "inteiramente", "primeiro", "leite")
       if ((c === "e" || c === "ê") && next === "i") {
         ipa += `${stressMark}ɐj`;
@@ -583,7 +632,11 @@ function phonemizePortugueseWord(rawWord, isBrazil = false) {
     }
 
     // Rising diphthongs (unstressed i/u before a vowel in hiatus, e.g. "estúdio", "inteligência", "artificial")
-    if ((c === "i" || c === "u") && !isStressed && isVowelChar(next)) {
+    // Guard: keep full vowel 'u' before stressed 'i'/'í' (Luís, ruína, juízo, construído) and full 'i' after consonant clusters (criança, triunfo)
+    const prev2 = i > 1 ? chars[i - 2] : "";
+    const afterConsonantCluster = prev && prev2 && !isVowelChar(prev) && !isVowelChar(prev2);
+    const isUBeforeStressedI = c === "u" && (next === "í" || (next === "i" && i + 1 === stressedVowelPos));
+    if ((c === "i" || c === "u") && !isStressed && isVowelChar(next) && !isUBeforeStressedI && !(c === "i" && afterConsonantCluster)) {
       ipa += c === "i" ? "j" : "w";
       i++;
       continue;
@@ -615,11 +668,23 @@ function phonemizePortugueseWord(rawWord, isBrazil = false) {
         ipa += `${stressMark}e`;
       } else if (c === "e") {
         if (isStressed) {
-          // Stressed 'e' before palatal lh/nh/ch/j is centralized /ɐ/ in Lisbon PT-PT, stays /e/ in PT-BR
-          const beforePalatal = !isBrazil && ((next === "l" && next2 === "h") || (next === "n" && next2 === "h") || next === "j" || (next === "c" && next2 === "h"));
-          ipa += `${stressMark}${beforePalatal ? "ɐ" : "e"}`;
-        } else if (!isBrazil && i === 0 && (next === "s" || next === "z" || next === "x")) {
-          // Initial "es-", "ex-" in PT-PT is /iʃ/, /iz/ (e.g. "estúdio" -> iʃtˈudju)
+          // Only genuine Lisbon closed-e palatal words centralize to /ɐ/ (never open /ɛ/ like velho/velha/inveja)
+          const isClosedPalatalE = !isBrazil && /^(?:espelh|vermelh|coelh|joelh|conselh|aparelh|fech|desenh|lenh|senh|tenh|venh|desej|igrej|sej|vej|tej|alentej|cerej|bandej|cervej)/.test(w);
+          // Open /ɛ/ morphological patterns in Portuguese (with closed-e exceptions)
+          const isOpenE =
+            !isClosedPalatalE &&
+            (
+              /el$/.test(w) ||
+              (/el[oa]s?$/.test(w) && !/^(?:pelo|pelos|cabelo|cabelos|gelo|gelos|selo|selos|zelo|estrela|estrelas)$/.test(w)) ||
+              (/et[oa]s?$/.test(w) && !/^(?:preto|preta|pretos|pretas|espeto|espetos|secrete)$/.test(w)) ||
+              (/ern[oa]s?$/.test(w) && !/^govern/.test(w)) ||
+              /ert[oa]s?$/.test(w) ||
+              (/err[oa]s?$/.test(w) && !/^erros?$/.test(w)) ||
+              (/est[oa]s?$/.test(w) && !/^(?:cest[oa]s?|estes?|textos?|contextos?|pretextos?|sext[oa]s?)$/.test(w))
+            );
+          ipa += `${stressMark}${isClosedPalatalE ? "ɐ" : (isOpenE ? "ɛ" : "e")}`;
+        } else if (!isBrazil && i === 0) {
+          // Word-initial unstressed 'e-' in PT-PT is /i/ (e.g. "estúdio", "episódio", "eterno", "educação", "enorme")
           ipa += "i";
         } else if (isBrazil) {
           // In PT-BR, word-final unstressed -e(s) raises to /i(s)/, pretonic 'e' stays /e/
@@ -641,7 +706,18 @@ function phonemizePortugueseWord(rawWord, isBrazil = false) {
         ipa += `${stressMark}õ`;
       } else if (c === "o") {
         if (isStressed) {
-          ipa += `${stressMark}o`;
+          // Open /ɔ/ morphological patterns in Portuguese (with closed-o exceptions)
+          const isOpenO =
+            /ol$/.test(w) ||
+            (/oz$/.test(w) && w !== "arroz") ||
+            (/ort[eoa]s?$/.test(w) && !/^(?:porto|portos|conforto|aborto)$/.test(w)) ||
+            /orm[aeo]s?$/.test(w) ||
+            /orç[ao]s?$/.test(w) ||
+            /ol[tv]as?$/.test(w) ||
+            /olas?$/.test(w) ||
+            /dox[oa]s?$/.test(w) ||
+            (/ot[ao]s?$/.test(w) && !/^(?:piloto|pilotos|garoto|garotos|esgoto)$/.test(w));
+          ipa += `${stressMark}${isOpenO ? "ɔ" : "o"}`;
         } else if (isBrazil) {
           // In PT-BR, pretonic 'o' stays full /o/ (roteiro -> ʁotˈejɾu, tomando -> tomˈɐ̃du); only final -o(s) raises to /u/
           const isFinalO = i === len - 1 || (i === len - 2 && next === "s");
@@ -733,9 +809,15 @@ function phonemizePortugueseWord(rawWord, isBrazil = false) {
       case "x":
         if (i === 0) {
           ipa += "ʃ";
-        } else if (i === 1 && prev === "e" && isVowelChar(next)) {
-          // "ex-" + vowel -> /iz/ (e.g. "exato", "exame", "existir")
+        } else if ((i === 1 && prev === "e" && isVowelChar(next)) || (i === 3 && w.startsWith("inex") && isVowelChar(next))) {
+          // "ex-" / "inex-" + vowel -> /z/ (e.g. "exato", "exame", "existir", "inexistente")
           ipa += "z";
+        } else if (/(?:próxim|proxim|aproxim|máxim|maxim|auxil|troux|sintax)/.test(w)) {
+          // Sibilant /s/ words (próximo, aproximar, máximo, auxiliar, trouxe, sintaxe)
+          ipa += "s";
+        } else if (/(?:reflex|conex|anex|sex|tóxic|toxic|oxig|oxid|flex|fix|paradox|ortodox|complex|perplex|convex|nexo|flux|clímax|tórax|índex|boxe|saxof|galáx|axil|táxi|taxi|asfix|hexa)/.test(w)) {
+          // /ks/ words (reflexão, conexão, paradoxo, flexível, fixar, complexo, táxi, tóxico)
+          ipa += "ks";
         } else if (!isVowelChar(next)) {
           ipa += "ʃ";
         } else {
@@ -2855,6 +2937,25 @@ async function phonemizePortugueseKeepPunctuation(text, lang = "pt-PT") {
 }
 
 /**
+ * Ensures every IPA character sent to Kokoro-82M is valid in Kokoro's 114-token vocabulary:
+ * - Decomposes precomposed nasal vowels (ã/ẽ/ĩ/õ/ũ) into base vowel + U+0303 (preserving ç U+00E7!)
+ * - Maps out-of-vocab IPA symbols (ɫ -> l, ɦ -> h, ʱ -> ʰ, ʏ -> ɪ) so nothing is silently dropped.
+ */
+function sanitizeKokoroPhonemes(ipa) {
+  if (!ipa) return "";
+  return ipa
+    .replace(/ã/g, "a\u0303")
+    .replace(/ẽ/g, "e\u0303")
+    .replace(/ĩ/g, "i\u0303")
+    .replace(/õ/g, "o\u0303")
+    .replace(/ũ/g, "u\u0303")
+    .replace(/ɫ/g, "l")
+    .replace(/ɦ/g, "h")
+    .replace(/ʱ/g, "ʰ")
+    .replace(/ʏ/g, "ɪ");
+}
+
+/**
  * Resolves any voice ID (standard English or multilingual) to its underlying Kokoro .bin embedding file name.
  */
 function resolveVoiceBinName(voiceId) {
@@ -2923,6 +3024,7 @@ async function generateChunkWithVoiceOrBlend(tts, chunkTextStr, primaryVoiceId, 
   if (!phonemes) {
     return { audio: new Float32Array(0), sampling_rate: 24000 };
   }
+  phonemes = sanitizeKokoroPhonemes(phonemes);
 
   const { input_ids } = tts.tokenizer(phonemes, { truncation: true });
   const seqLen = input_ids.dims ? input_ids.dims.at(-1) : input_ids.size;
@@ -2964,7 +3066,8 @@ async function generateChunkWithVoiceOrBlend(tts, chunkTextStr, primaryVoiceId, 
  */
 async function generatePortugueseChunk(tts, chunkTextStr, voiceId, speedValue) {
   const voiceCfg = PORTUGUESE_VOICE_MAP[voiceId];
-  const phonemes = await phonemizePortugueseKeepPunctuation(chunkTextStr, voiceCfg.lang);
+  const rawPhonemes = await phonemizePortugueseKeepPunctuation(chunkTextStr, voiceCfg.lang);
+  const phonemes = sanitizeKokoroPhonemes(rawPhonemes);
   if (!phonemes) {
     return { audio: new Float32Array(0), sampling_rate: 24000 };
   }
@@ -3226,6 +3329,7 @@ const SPEAKER_NAME_TO_VOICE = {
   "ruslan": "ru_ruslan", "ru_ruslan": "ru_ruslan",
   "kerem": "tr_dfki", "tr_dfki": "tr_dfki", "elif": "tr_dfki", "tr_elif": "tr_dfki", "emre": "tr_dfki", "tr_emre": "tr_dfki",
   "putri": "id_news", "id_news": "id_news", "id_putri": "id_news", "budi": "id_news", "id_budi": "id_news",
+  "miguel": "pt_tugao", "tugao": "pt_tugao", "pt_tugao": "pt_tugao",
   "host": "af_heart", "guest": "am_adam", "narrator": "bm_george", "speaker 1": "af_heart", "speaker 2": "am_adam"
 };
 

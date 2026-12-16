@@ -1348,6 +1348,7 @@ Upload your PDF or click "Convert PDF to Speech" below to experience natural, ex
             </optgroup>
             <optgroup label="🇵🇹 Portuguese (Portugal — Português Europeu)">
               <option value="pt_dora">🇵🇹 Dora (Feminino Natural &amp; Expressivo · PT-PT)</option>
+              <option value="pt_tugao" data-vip="true">🔒 🇵🇹 Miguel (Nativo Portugal Neural Masculino · VIP)</option>
               <option value="pt_alex" data-vip="true">🔒 🇵🇹 Alex (Masculino Claro &amp; Profissional · VIP)</option>
               <option value="pt_santa" data-vip="true">🔒 🇵🇹 Duarte (Masculino Narrador Profundo · VIP)</option>
             </optgroup>
@@ -1984,7 +1985,7 @@ Upload your PDF or click "Convert PDF to Speech" below to experience natural, ex
 
     function getWorker() {
       if (worker) return worker;
-      worker = new Worker("./js/tts.worker.js?v=20", { type: "module" });
+      worker = new Worker("./js/tts.worker.js?v=21", { type: "module" });
 
       worker.onmessage = (e) => {
         if (isStopping) return;
@@ -2367,7 +2368,7 @@ The Recipient agrees that all proprietary information, algorithms, and source ma
       "af_kore", "af_nova", "af_alloy", "af_jessica", "af_river", "af_sky", "af_sarah",
       "am_eric", "am_echo", "am_fenrir",
       "bf_lily", "bf_isabella", "bm_daniel", "bm_lewis",
-      "pt_alex", "pt_santa",
+      "pt_tugao", "pt_alex", "pt_santa",
       "ptbr_alex", "ptbr_santa",
       "es_alex", "es_santa",
       "esla_alex", "esla_santa",
