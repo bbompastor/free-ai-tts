@@ -1431,14 +1431,15 @@ function phonemizeHindiWord(rawWord) {
     return rom;
   }
 
-  // Devanagari abugida parser with authentic word-medial & word-final Schwa Deletion (हलन्त / श्वा लोप)
+  // Devanagari abugida parser with authentic right-to-left Hindi Schwa Deletion (हलन्त / श्वा लोप)
+  // and weight-sensitive Hindi stress placement.
   const indepVowels = {
     "अ": "ə", "आ": "aː", "इ": "ɪ", "ई": "iː", "उ": "ʊ", "ऊ": "uː",
-    "ऋ": "ɾɪ", "ए": "eː", "ऐ": "ɛː", "ओ": "oː", "औ": "ɔː", "ऑ": "ɔ"
+    "ऋ": "ɾɪ", "ए": "eː", "ऐ": "ɛː", "ओ": "oː", "औ": "ɔː", "ऑ": "ɔ", "ॲ": "ɛ"
   };
   const matras = {
     "ा": "aː", "ि": "ɪ", "ी": "iː", "ु": "ʊ", "ू": "uː",
-    "ृ": "ɾɪ", "े": "eː", "ै": "ɛː", "ो": "oː", "ौ": "ɔː", "ॉ": "ɔ"
+    "ृ": "ɾɪ", "े": "eː", "ै": "ɛː", "ो": "oː", "ौ": "ɔː", "ॉ": "ɔ", "ॅ": "ɛ"
   };
   const consonants = {
     "क": "k", "ख": "kʰ", "ग": "ɡ", "घ": "ɡʱ", "ङ": "ŋ",
@@ -1454,8 +1455,18 @@ function phonemizeHindiWord(rawWord) {
     "क": "k", "ख": "x", "ग": "ɣ", "ज": "z", "ड": "ɽ", "ढ": "ɽʱ", "फ": "f"
   };
 
-  // 1. Parse Devanagari characters into a sequence of linguistic syllable units (aksharas)
-  // so we can apply standard Hindi medial & final schwa deletion (VCəCV -> VCCV) accurately.
+  // Homorganic nasal resolver for Devanagari anusvara (ं) before a following stop consonant
+  function resolveAnusvara(mark, nextCons) {
+    if (mark === "ँ") return "\u0303";
+    if (nextCons && "कखगघ".includes(nextCons)) return "ŋ";
+    if (nextCons && "चछजझ".includes(nextCons)) return "ɲ";
+    if (nextCons && "टठडढण".includes(nextCons)) return "ɳ";
+    if (nextCons && "तथदधन".includes(nextCons)) return "n";
+    if (nextCons && "पफबभम".includes(nextCons)) return "m";
+    return "\u0303";
+  }
+
+  // 1. Parse Devanagari characters into linguistic syllable units (aksharas)
   const chars = Array.from(w);
   const len = chars.length;
   const units = [];
@@ -1464,53 +1475,64 @@ function phonemizeHindiWord(rawWord) {
   while (i < len) {
     const c = chars[i];
     const next = i + 1 < len ? chars[i + 1] : "";
+    const next2 = i + 2 < len ? chars[i + 2] : "";
 
     if (indepVowels[c]) {
       let vIpa = indepVowels[c];
+      let nasalSuffix = "";
       let step = 1;
-      if (next === "ं" || next === "ँ") {
-        vIpa += "\u0303";
-        step++;
+      // Handle decomposed ऑ (आ + ॅ)
+      if (c === "आ" && next === "ॅ") {
+        vIpa = "ɔ";
+        step = 2;
+      } else if (next === "ं" || next === "ँ") {
+        nasalSuffix = resolveAnusvara(next, next2);
+        step = 2;
       } else if (next === "ः") {
-        vIpa += "ɦ";
-        step++;
+        nasalSuffix = "h";
+        step = 2;
       }
-      units.push({ type: "V", vowel: vIpa, inherent: false });
+      units.push({ type: "V", vowel: vIpa, nasal: nasalSuffix, inherent: false });
       i += step;
       continue;
     }
 
     if (consonants[c]) {
+      // Special Hindi conjunct: ज्ञ (ज + ् + ञ) is pronounced /ɡj/ (ज्ञान -> ɡjaːn, विज्ञान -> ʋɪɡjaːn)
+      if (c === "ज" && next === "्" && next2 === "ञ") {
+        units.push({ type: "C", cons: "ɡ", vowel: "", nasal: "", inherent: false });
+        // Advance past ज + ् so ञ is parsed as य (/j/) with its following matra/schwa
+        chars[i + 2] = "य";
+        i += 2;
+        continue;
+      }
+
       let consIpa = consonants[c];
       if (next === "़" && nuktaMap[c]) {
         consIpa = nuktaMap[c];
         i++;
-      } else if ((c === "ड" || c === "ढ") && units.length > 0) {
-        // Intervocalic/post-vocalic ड and ढ in Hindi are flapped retroflex /ɽ/ and /ɽʱ/
-        const prevU = units[units.length - 1];
-        if (prevU.vowel) {
-          consIpa = c === "ड" ? "ɽ" : "ɽʱ";
-        }
       }
 
       const afterCons = i + 1 < len ? chars[i + 1] : "";
       if (afterCons === "्") {
         // Explicit virama (halant): consonant cluster with no vowel
-        units.push({ type: "C", cons: consIpa, vowel: "", inherent: false });
+        units.push({ type: "C", cons: consIpa, vowel: "", nasal: "", inherent: false });
         i += 2;
         continue;
       } else if (matras[afterCons]) {
         let vIpa = matras[afterCons];
+        let nasalSuffix = "";
         let step = 2;
         const afterMatra = i + 2 < len ? chars[i + 2] : "";
+        const afterMatra2 = i + 3 < len ? chars[i + 3] : "";
         if (afterMatra === "ं" || afterMatra === "ँ") {
-          vIpa += "\u0303";
+          nasalSuffix = resolveAnusvara(afterMatra, afterMatra2);
           step++;
         } else if (afterMatra === "ः") {
-          vIpa += "ɦ";
+          nasalSuffix = "h";
           step++;
         }
-        units.push({ type: "CV", cons: consIpa, vowel: vIpa, inherent: false });
+        units.push({ type: "CV", cons: consIpa, vowel: vIpa, nasal: nasalSuffix, inherent: false });
         i += step;
         continue;
       } else {
@@ -1519,15 +1541,10 @@ function phonemizeHindiWord(rawWord) {
         let step = 1;
         if (afterCons === "ं" || afterCons === "ँ") {
           const nextCons = i + 2 < len ? chars[i + 2] : "";
-          if (nextCons && "कखगघ".includes(nextCons)) nasalSuffix = "ŋ";
-          else if (nextCons && "चछजझ".includes(nextCons)) nasalSuffix = "ɲ";
-          else if (nextCons && "टठडढण".includes(nextCons)) nasalSuffix = "ɳ";
-          else if (nextCons && "तथदधन".includes(nextCons)) nasalSuffix = "n";
-          else if (nextCons && "पफबभम".includes(nextCons)) nasalSuffix = "m";
-          else nasalSuffix = "\u0303";
+          nasalSuffix = resolveAnusvara(afterCons, nextCons);
           step++;
         } else if (afterCons === "ः") {
-          nasalSuffix = "ɦ";
+          nasalSuffix = "h";
           step++;
         }
         units.push({
@@ -1545,29 +1562,37 @@ function phonemizeHindiWord(rawWord) {
     i++;
   }
 
-  // 2. Apply Hindi Phonological Schwa Deletion Rules:
-  // Rule A (Word-Final Schwa Deletion): Delete inherent word-final schwa in multi-akshara words
-  // unless preceded by a consonant cluster (type "C") where keeping a light release vowel aids pronunciation.
+  // 2. Apply Authentic Hindi Phonological Schwa Deletion Rules:
+  // Rule A (Word-Final Schwa Deletion): Delete inherent word-final schwa in multi-akshara words.
+  // Modern spoken Hindi deletes final schwa after clusters too (दर्द, दोस्त, वक्त, शब्द, शांत, शर्म),
+  // keeping a light release vowel ONLY when final consonant is a glide/liquid (य/र/ल/व) after an obstruent (मित्र, पुत्र, सत्य).
   if (units.length > 1) {
     const lastIdx = units.length - 1;
     const lastU = units[lastIdx];
     const prevU = units[lastIdx - 1];
-    if (lastU.inherent && prevU.type !== "C") {
+    const keepClusterRelease =
+      prevU.type === "C" &&
+      "jɾlʋ".includes(lastU.cons || "") &&
+      prevU.cons !== lastU.cons &&
+      !"ɾlʋjmnŋɲɳ".includes(prevU.cons || "");
+    if (lastU.inherent && !keepClusterRelease) {
       lastU.vowel = "";
       lastU.inherent = false;
     }
   }
 
-  // Rule B (Word-Medial Schwa Deletion — Ohala's VCəCV Rule):
-  // In a sequence [Vowel] + [Consonant with inherent ə] + [Consonant + Vowel],
-  // delete the medial inherent schwa (e.g., करना ka-ra-naa -> kar-naa, समझना sa-ma-jha-naa -> sa-majh-naa).
-  for (let u = 1; u < units.length - 1; u++) {
+  // Rule B (Right-to-Left Word-Medial Schwa Deletion — Ohala 1983 VCəCV Rule):
+  // Scanning right-to-left preserves correct root vowels in 4+ syllable words:
+  // समझना -> səməʤʰnaː (NOT smajhna), बदलना -> bədəlnaː, निकलना -> nɪkəlnaː, ख़तरनाक -> xətəɾnaːk.
+  for (let u = units.length - 2; u >= 1; u--) {
     const prevU = units[u - 1];
     const currU = units[u];
     const nextU = units[u + 1];
+    const prevHasConsonantNasal = Boolean(prevU.nasal) && prevU.nasal !== "\u0303";
     if (
       currU.inherent &&
       Boolean(prevU.vowel) &&
+      !prevHasConsonantNasal &&
       nextU.type !== "C" &&
       Boolean(nextU.vowel)
     ) {
@@ -1576,24 +1601,70 @@ function phonemizeHindiWord(rawWord) {
     }
   }
 
-  // 3. Assemble IPA string and assign primary stress to the heaviest syllable
-  let ipa = "";
-  let stressedIdx = -1;
-  for (let u = units.length - 1; u >= 0; u--) {
-    if (units[u].vowel && units[u].vowel.includes("ː")) {
-      stressedIdx = u;
-      break;
+  // Rule C (Spoken Hindi /əh/ vowel fronting):
+  // When /ə/ precedes /h/ followed by a consonant or coda schwa (शहर, बहन, कहना, रहना, पहला, महल, ज़हर, लहर),
+  // spoken Hindi fronts /ə/ -> /ɛ/ (ʃɛhəɾ, bɛhən, kɛhnaː, ɾɛhnaː, pɛhlaː).
+  for (let u = 0; u < units.length - 1; u++) {
+    const currU = units[u];
+    const nextU = units[u + 1];
+    if (currU.vowel === "ə" && !currU.nasal && nextU.cons === "ɦ" && (!nextU.vowel || nextU.vowel === "ə")) {
+      currU.vowel = "ɛ";
     }
   }
-  if (stressedIdx === -1) {
-    for (let u = 0; u < units.length; u++) {
-      if (units[u].vowel) {
-        stressedIdx = u;
-        break;
+
+  // 3. Weight-Sensitive Hindi Stress Placement (with final-consonant extrametricality, matching eSpeak-NG -v hi):
+  // - Collect actual syllables (units that still have a vowel) and compute their phonological weight:
+  //   superheavy (3): long vowel + coda consonant(s) OR short vowel + 2 coda consonants
+  //   heavy (2): long vowel OR non-final closed syllable
+  //   light (1): open short vowel OR word-final short CVC (extrametrical single coda: अमन ˈəmən, शहर ʃˈɛhəɾ, बहन bˈɛhən)
+  const vowelUnitIndices = [];
+  for (let u = 0; u < units.length; u++) {
+    if (units[u].vowel) vowelUnitIndices.push(u);
+  }
+  const syls = [];
+  for (let sIdx = 0; sIdx < vowelUnitIndices.length; sIdx++) {
+    const u = vowelUnitIndices[sIdx];
+    const isLastSyl = sIdx === vowelUnitIndices.length - 1;
+    const hasLong = units[u].vowel.includes("ː");
+    const hasConsNasal = Boolean(units[u].nasal) && units[u].nasal !== "\u0303";
+    const nextVowelU = isLastSyl ? units.length : vowelUnitIndices[sIdx + 1];
+    const codaCount = (hasConsNasal ? 1 : 0) + (nextVowelU - u - 1);
+    let weight = 1;
+    if (hasLong && codaCount >= 1) {
+      weight = 3;
+    } else if (!hasLong && codaCount >= 2) {
+      weight = 3;
+    } else if (hasLong) {
+      weight = 2;
+    } else if (codaCount >= 1 && !isLastSyl) {
+      weight = 2;
+    }
+    syls.push({ u, weight });
+  }
+
+  let stressedIdx = -1;
+  if (syls.length === 1) {
+    stressedIdx = syls[0].u;
+  } else if (syls.length >= 2) {
+    const lastSyl = syls[syls.length - 1];
+    const nonFinal = syls.slice(0, -1);
+    const maxNonFinalWeight = Math.max(...nonFinal.map(s => s.weight));
+    // A final superheavy syllable (e.g. आवाज़ aː.ʋaːz, ख़तरनाक xə.təɾ.naːk, इंतज़ार ɪn.tə.zaːɾ) takes stress;
+    // or a heavy final when all preceding syllables are light (e.g. सुनी sʊ.niː, अभी ə.bʰiː, वही ʋə.hiː).
+    // Otherwise, stress the rightmost heaviest NON-FINAL syllable (पीछे pˈiːʧʰeː, देखना dˈeːkʰnaː, कमरे kˈəmɾeː, सन्नाटा sənnˈaːʈaː)!
+    if (lastSyl.weight >= 3 || (lastSyl.weight > maxNonFinalWeight)) {
+      stressedIdx = lastSyl.u;
+    } else {
+      for (let s = nonFinal.length - 1; s >= 0; s--) {
+        if (nonFinal[s].weight === maxNonFinalWeight) {
+          stressedIdx = nonFinal[s].u;
+          break;
+        }
       }
     }
   }
 
+  let ipa = "";
   for (let u = 0; u < units.length; u++) {
     const unit = units[u];
     const stressMark = u === stressedIdx ? "ˈ" : "";
