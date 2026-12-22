@@ -3323,8 +3323,9 @@ function sanitizeTextForSpeech(rawText) {
     // 7. Strip standalone hashes (#) not followed by a digit (keep "#1" as number 1, strip "#topic" -> "topic")
     .replace(/#(?=\d)/g, "number ")
     .replace(/#+/g, "")
-    // 8. Strip angle/square/curly brackets around words or citations (e.g. [1], [citation], <tag>)
+    // 8. Strip citation numbers, bracketed stage/emotion directions ([whispering], [pause]), and HTML tags
     .replace(/\[\d+\]/g, "")
+    .replace(/\[[^\]]{1,80}\]/g, " ")
     .replace(/<\/?[a-zA-Z][^>]*>/g, " ")
     .replace(/[\[\]{}<>\\]/g, " ")
     // 9. Normalize repeated punctuation & spaced hyphens (e.g. "...." -> ".", "??!" -> "?!", "--" / " - " -> " — ")
@@ -3404,17 +3405,135 @@ const SPEAKER_NAME_TO_VOICE = {
   "host": "af_heart", "guest": "am_adam", "narrator": "bm_george", "speaker 1": "af_heart", "speaker 2": "am_adam"
 };
 
+const DEFAULT_DELIVERY_STYLE = Object.freeze({
+  speedMult: 1.0,
+  gain: 1.0,
+  whisper: false,
+  pauseAfterBonus: 0
+});
+
 /**
- * Parses text into an array of { text, voice } chunk items, supporting inline
- * Multi-Speaker Dialogue tags like `[Adam]: Hello!` or `Heart: Welcome back!`.
- * Automatically unwraps hard-wrapped prose lines (e.g. Project Gutenberg 72-char lines or copied PDFs)
- * while preserving blank-line paragraph breaks, speaker tags, bullets, and short titles/headings.
+ * Parses a bracketed stage/emotion/pacing tag like "[Mysterious, whispering, slow]",
+ * "[Curious, storytelling]", "[long pause]", or "[2s pause]" into acoustic delivery parameters.
+ */
+function parseEmotionDirective(rawInner) {
+  const inner = String(rawInner || "").trim().toLowerCase();
+  if (!inner) return null;
+
+  let pauseSec = 0;
+  const timedMatch = inner.match(/(?:^|\b)(\d+(?:\.\d+)?)\s*(?:s|sec|secs|second|seconds)\b/);
+  if (timedMatch && /(?:pause|silence|wait|beat|s|sec)/.test(inner)) {
+    pauseSec = Math.max(0.2, Math.min(4.0, parseFloat(timedMatch[1])));
+  } else if (/\b(?:long\s*pause|deep\s*breath|silence|extended\s*pause)\b/.test(inner)) {
+    pauseSec = 1.25;
+  } else if (/\b(?:short\s*pause|brief\s*pause|beat|hesitat\w*)\b/.test(inner)) {
+    pauseSec = 0.45;
+  } else if (/\b(?:pause|breath|breathe|sigh|sighs|sighing|exhale|exhales|inhale|inhales|gasp|gasps|gulp)\b/.test(inner)) {
+    pauseSec = 0.75;
+  }
+
+  // Pure pause / SFX tags do not override the current emotional style
+  const isPurePauseOrSfx =
+    (pauseSec > 0 && !/\b(?:whisper|slow|fast|excited|angry|sad|mysterious|curious|storytelling|calm|dramatic|tense|urgent|soft|loud|warm|happy|serious|somber|eerie|creepy|gentle|neutral|normal)\w*\b/.test(inner)) ||
+    /^(?:sfx|sound|music|audio|fx)\s*:/i.test(inner) ||
+    /^(?:chuckles?|laughs?|giggles?|coughs?|clears?\s+throat|applause|footsteps|whistle|whistles)$/i.test(inner);
+
+  if (isPurePauseOrSfx) {
+    return { pauseSec, style: null };
+  }
+
+  let speedMult = 1.0;
+  let gain = 1.0;
+  let whisper = false;
+  let pauseAfterBonus = 0;
+
+  if (/\b(?:whisper\w*|hushed|quiet\w*|soft\w*|intimate|gentle|gently|tender\w*|soothing)\b/.test(inner)) {
+    whisper = true;
+    speedMult *= 0.88;
+    gain *= 0.72;
+    pauseAfterBonus += 0.2;
+  }
+  if (/\b(?:slow\w*|mysterious\w*|eerie|creepy|ominous|spooky|haunting|suspense\w*|dramatic\w*|solemn|somber|sombre|sad\w*|melanchol\w*|grave|serious\w*|dark\w*|reflective|thoughtful|cautious\w*|tense|nervous\w*|fearful|scared|terrified)\b/.test(inner)) {
+    speedMult *= 0.90;
+    pauseAfterBonus += 0.22;
+  }
+  if (/\b(?:fast|quick\w*|rapid\w*|hurried|urgent\w*|panic\w*|frantic\w*|excited\w*|energetic\w*|enthusiastic\w*|upbeat|eager\w*|cheerful\w*|happy|joyful\w*|playful\w*|thrilled)\b/.test(inner)) {
+    speedMult *= 1.12;
+    gain *= 1.06;
+  }
+  if (/\b(?:angry|furious|shout\w*|yell\w*|loud\w*|commanding|intense\w*|fierce\w*|stern\w*|emphatic\w*|firm\w*|confident\w*|bold\w*)\b/.test(inner)) {
+    speedMult *= 1.04;
+    gain *= 1.14;
+  }
+
+  speedMult = Math.max(0.76, Math.min(1.25, +speedMult.toFixed(3)));
+  gain = Math.max(0.55, Math.min(1.22, +gain.toFixed(3)));
+  pauseAfterBonus = Math.min(0.45, +pauseAfterBonus.toFixed(2));
+
+  return {
+    pauseSec,
+    style: { speedMult, gain, whisper, pauseAfterBonus }
+  };
+}
+
+/**
+ * Applies subtle acoustic delivery shaping (close-mic hushed EQ for whispers,
+ * soft-limited dynamic gain for bold/soft directives) to a Float32Array PCM chunk.
+ */
+function applyDeliveryStyleToAudio(pcm, sampleRate, style) {
+  if (!pcm || pcm.length === 0 || !style) return pcm;
+  const needsFilter = Boolean(style.whisper);
+  const gain = typeof style.gain === "number" ? style.gain : 1.0;
+  if (!needsFilter && Math.abs(gain - 1.0) < 0.01) {
+    return pcm;
+  }
+
+  const out = new Float32Array(pcm.length);
+  if (needsFilter) {
+    // Gentle 1st-order high-pass (~220 Hz) to thin chest resonance for an intimate hushed whisper feel
+    const rc = 1 / (2 * Math.PI * 220);
+    const dt = 1 / (sampleRate || 24000);
+    const alpha = rc / (rc + dt);
+    let prevIn = 0;
+    let prevOut = 0;
+    for (let i = 0; i < pcm.length; i++) {
+      const x = pcm[i];
+      const hp = alpha * (prevOut + x - prevIn);
+      prevIn = x;
+      prevOut = hp;
+      // Blend 70% high-passed + 30% dry so speaker identity remains natural while sounding hushed
+      const shaped = (hp * 0.7 + x * 0.3) * gain;
+      out[i] = Math.max(-0.98, Math.min(0.98, shaped));
+    }
+    return out;
+  }
+
+  for (let i = 0; i < pcm.length; i++) {
+    let v = pcm[i] * gain;
+    if (Math.abs(v) > 0.85) {
+      v = Math.sign(v) * (0.85 + 0.13 * Math.tanh((Math.abs(v) - 0.85) / 0.13));
+    }
+    out[i] = Math.max(-0.98, Math.min(0.98, v));
+  }
+  return out;
+}
+
+/**
+ * Parses text into an array of { text, voice, style, pauseBeforeSec } chunk items, supporting:
+ * - Multi-Speaker Dialogue tags like `[Adam]: Hello!` or `Heart: Welcome back!`
+ * - Bracketed emotion/pacing stage directions like `[Mysterious, whispering, slow]`, `[Curious, storytelling]`, `[pause]`, `[2s pause]`
+ * - Automatic hard-wrapped prose line unwrapping while preserving blank-line paragraph breaks, bullets, and headings.
  */
 function buildChunksWithSpeakers(rawText, defaultVoice, maxChars, firstChunkMaxChars) {
-  const normalizedNewlines = String(rawText || "").replace(/\r\n?/g, "\n");
+  // Convert Markdown links [label](url) first so they are not mistaken for stage-direction brackets
+  const preNormalized = String(rawText || "")
+    .replace(/\r\n?/g, "\n")
+    .replace(/!\[([^\]]*)\]\([^)]+\)/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1");
+
   // Split first by blank lines (true paragraph boundaries)
-  const rawBlocks = normalizedNewlines.split(/\n{2,}/);
-  const segments = [];
+  const rawBlocks = preNormalized.split(/\n{2,}/);
+  const rawSegments = [];
   let activeVoice = defaultVoice || "af_heart";
 
   const isBulletOrListLine = (s) => /^(?:[-*+•▪▸►◦‣⁃]|\d+[.)])\s+/.test(s);
@@ -3436,7 +3555,7 @@ function buildChunksWithSpeakers(rawText, defaultVoice, maxChars, firstChunkMaxC
         const rawSpeaker = (tagMatch[1] || tagMatch[2] || "").trim().toLowerCase();
         if (SPEAKER_NAME_TO_VOICE[rawSpeaker]) {
           if (currentPara) {
-            segments.push({ text: currentPara, voice: activeVoice });
+            rawSegments.push({ text: currentPara, voice: activeVoice });
             currentPara = "";
           }
           activeVoice = SPEAKER_NAME_TO_VOICE[rawSpeaker];
@@ -3449,10 +3568,12 @@ function buildChunksWithSpeakers(rawText, defaultVoice, maxChars, firstChunkMaxC
         currentPara = line;
       } else {
         // Decide whether this single \n is a hard-wrapped prose line (join with space)
-        // or an intentional line break (bullet, heading, short title/byline, or speaker switch)
+        // or an intentional line break (bullet, heading, short title/byline, bracketed direction, or speaker switch)
         const prevLine = rawLines[i - 1] || "";
+        const startsWithBracket = /^\[[^\]]{1,80}\]/.test(line);
         const shouldBreak =
           switchedSpeaker ||
+          startsWithBracket ||
           isBulletOrListLine(line) ||
           isBulletOrListLine(prevLine) ||
           isAllCapsHeading(line) ||
@@ -3460,7 +3581,7 @@ function buildChunksWithSpeakers(rawText, defaultVoice, maxChars, firstChunkMaxC
           (prevLine.length < 42 && !endsSentence(prevLine) && /^[A-Z]/.test(line) && !/^[a-z]/.test(line));
 
         if (shouldBreak) {
-          segments.push({ text: currentPara, voice: activeVoice });
+          rawSegments.push({ text: currentPara, voice: activeVoice });
           currentPara = line;
         } else {
           // Repair end-of-line hyphenation (e.g. "con-\nciliation" -> "conciliation") or join with space
@@ -3473,16 +3594,66 @@ function buildChunksWithSpeakers(rawText, defaultVoice, maxChars, firstChunkMaxC
       }
     }
     if (currentPara) {
-      segments.push({ text: currentPara, voice: activeVoice });
+      rawSegments.push({ text: currentPara, voice: activeVoice });
+    }
+  }
+
+  // Split segments on inline/leading bracketed emotion & pause directives ([Mysterious, whispering, slow], [pause], etc.)
+  const styledSegments = [];
+  let activeStyle = { ...DEFAULT_DELIVERY_STYLE };
+  let pendingPauseSec = 0;
+
+  for (const seg of rawSegments) {
+    const parts = seg.text.split(/(\[[^\]]{1,80}\])/g);
+    for (const part of parts) {
+      if (!part) continue;
+      const bracketMatch = part.match(/^\[([^\]]{1,80})\]$/);
+      if (bracketMatch) {
+        const inner = bracketMatch[1].trim();
+        // Skip numeric citations like [1] without altering delivery style
+        if (/^\d+$/.test(inner)) continue;
+        const parsed = parseEmotionDirective(inner);
+        if (parsed) {
+          if (parsed.pauseSec > 0) {
+            pendingPauseSec = Math.min(4.0, +(pendingPauseSec + parsed.pauseSec).toFixed(2));
+          }
+          if (parsed.style) {
+            activeStyle = parsed.style;
+          }
+        }
+      } else {
+        // Strip leading colon left behind if user wrote "[Mysterious]: text"
+        const cleanPart = part.replace(/^\s*:\s+/, "").trim();
+        if (!cleanPart) continue;
+        // If only punctuation remains after stripping an inline tag/citation (e.g. "[1]."), attach it to previous segment
+        if (/^[.,!?;:—…'"”’»)]+$/.test(cleanPart)) {
+          if (styledSegments.length > 0) {
+            styledSegments[styledSegments.length - 1].text += cleanPart;
+          }
+          continue;
+        }
+        styledSegments.push({
+          text: cleanPart,
+          voice: seg.voice,
+          style: { ...activeStyle },
+          pauseBeforeSec: pendingPauseSec
+        });
+        pendingPauseSec = 0;
+      }
     }
   }
 
   const chunkItems = [];
-  for (const seg of segments) {
+  for (const seg of styledSegments) {
     const firstLim = chunkItems.length === 0 ? firstChunkMaxChars : maxChars;
     const subChunks = chunkText(seg.text, maxChars, firstLim);
-    for (const sc of subChunks) {
-      chunkItems.push({ text: sc, voice: seg.voice });
+    for (let s = 0; s < subChunks.length; s++) {
+      chunkItems.push({
+        text: subChunks[s],
+        voice: seg.voice,
+        style: seg.style,
+        pauseBeforeSec: s === 0 ? seg.pauseBeforeSec : 0
+      });
     }
   }
   return chunkItems;
@@ -3789,6 +3960,9 @@ self.onmessage = async (e) => {
 
         const chunk = chunkItems[i].text;
         const chunkVoice = chunkItems[i].voice || selectedVoice;
+        const chunkStyle = chunkItems[i].style || DEFAULT_DELIVERY_STYLE;
+        const pauseBeforeSec = chunkItems[i].pauseBeforeSec || 0;
+        const chunkSpeedValue = Math.max(0.5, Math.min(2.0, +(speedValue * (chunkStyle.speedMult || 1.0)).toFixed(3)));
         const progressPct = Math.round(((i + 1) / chunkItems.length) * 100);
 
         // Calculate dynamic estimated remaining time based on observed speed
@@ -3814,7 +3988,7 @@ self.onmessage = async (e) => {
           if (!piper) {
             piper = await getPiperEngine();
           }
-          res = await piper.generatePiperChunk(chunk, chunkVoice, speedValue, (prog) => {
+          res = await piper.generatePiperChunk(chunk, chunkVoice, chunkSpeedValue, (prog) => {
             if (prog.status === "ready") {
               self.postMessage({ status: "device_ready", device: "piper-onnx", dtype: "native" });
             } else {
@@ -3834,7 +4008,7 @@ self.onmessage = async (e) => {
               tts,
               chunk,
               chunkVoice,
-              speedValue,
+              chunkSpeedValue,
               blendVoice,
               blendWeight
             );
@@ -3849,7 +4023,7 @@ self.onmessage = async (e) => {
                 tts,
                 chunk,
                 chunkVoice,
-                speedValue,
+                chunkSpeedValue,
                 blendVoice,
                 blendWeight
               );
@@ -3889,6 +4063,16 @@ self.onmessage = async (e) => {
             trimmedAudio = trimmedAudio.slice(sliceStart, sliceEnd);
           }
 
+          // Apply bracketed emotion/delivery shaping (whisper high-pass EQ & dynamic gain)
+          trimmedAudio = applyDeliveryStyleToAudio(trimmedAudio, sampleRate, chunkStyle);
+
+          // Prepend explicit [pause] / [long pause] / [2s pause] silence before this chunk if requested
+          if (pauseBeforeSec > 0 && audioSegments.length > 0) {
+            const prePauseSamples = new Float32Array(Math.round(sampleRate * pauseBeforeSec));
+            audioSegments.push(prePauseSamples);
+            cumulativeSamples += prePauseSamples.length;
+          }
+
           const segStartSec = cumulativeSamples / sampleRate;
           const segEndSec = (cumulativeSamples + trimmedAudio.length) / sampleRate;
           srtEntries.push(
@@ -3910,14 +4094,14 @@ self.onmessage = async (e) => {
             percent: progressPct
           });
 
-          // Context-aware breath pause: 160ms after sentence end, 65ms after clause punctuation, 0ms mid-sentence
+          // Context-aware breath pause + dramatic style pause bonus
           if (i < chunkItems.length - 1) {
             const trimmedChunkText = chunk.trim();
             let pauseSec = 0;
             if (/[.!?।。！？؟۔]["'”’»)]*$/.test(trimmedChunkText)) {
-              pauseSec = 0.16;
+              pauseSec = 0.16 + (chunkStyle.pauseAfterBonus || 0);
             } else if (/[,;:—…،؛、，；：]["'”’»)]*$/.test(trimmedChunkText)) {
-              pauseSec = 0.065;
+              pauseSec = 0.065 + (chunkStyle.pauseAfterBonus ? chunkStyle.pauseAfterBonus * 0.4 : 0);
             }
             if (pauseSec > 0) {
               const pauseSamples = new Float32Array(Math.round(sampleRate * pauseSec));
