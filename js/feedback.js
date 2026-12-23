@@ -667,8 +667,13 @@
           <button type="button" class="fb-cat-btn" data-cat="praise">❤️ General Feedback</button>
         </div>
 
-        <label class="fb-field-label" for="fbMessageInput">Your Feedback or Details</label>
+        <label class="fb-field-label" for="fbMessageInput">Your Feedback or Details <span style="color:#64748b;font-weight:400;">(for comments/bugs — not voice generation)</span></label>
         <textarea id="fbMessageInput" class="fb-textarea" placeholder="${CATEGORY_META.feature.placeholder}"></textarea>
+        <div id="fbScriptRedirectNudge" style="display:none; margin: -4px 0 12px 0; padding: 10px 12px; border-radius: 10px; background: rgba(6, 182, 212, 0.14); border: 1px solid rgba(6, 182, 212, 0.45); font-size: 0.8rem; color: #e2e8f0; line-height: 1.45;">
+          <div style="font-weight: 700; color: #67e8f9; margin-bottom: 4px;">🎙️ Want to convert this text to speech?</div>
+          <div>This is the <strong>Feedback form</strong>, not the TTS box. Click below to move your script straight into the Speech Studio:</div>
+          <button type="button" id="fbMoveToStudioBtn" style="margin-top: 8px; padding: 7px 12px; border-radius: 8px; border: none; background: linear-gradient(135deg, #8b5cf6, #06b6d4); color: #ffffff; font-weight: 700; font-size: 0.8rem; cursor: pointer;">⚡ Move Script to Speech Studio →</button>
+        </div>
 
         <label class="fb-field-label" for="fbEmailInput">Email <span style="color:#64748b;font-weight:400;">(optional — required if you want a written reply)</span></label>
         <input type="email" id="fbEmailInput" class="fb-input" placeholder="you@example.com" />
@@ -703,17 +708,45 @@
     const msgInput = modalBackdrop.querySelector("#fbMessageInput");
     const emailInput = modalBackdrop.querySelector("#fbEmailInput");
     const emailNudge = modalBackdrop.querySelector("#fbEmailNudge");
+    const scriptNudge = modalBackdrop.querySelector("#fbScriptRedirectNudge");
+    const moveToStudioBtn = modalBackdrop.querySelector("#fbMoveToStudioBtn");
     const diagCheckbox = modalBackdrop.querySelector("#fbDiagCheckbox");
 
-    function updateEmailNudge() {
-      if (!emailNudge || !msgInput || !emailInput) return;
+    function updateFormNudges() {
+      if (!msgInput) return;
       const txt = msgInput.value.trim();
-      const hasEmail = emailInput.value.trim().length > 0;
-      const looksLikeQuestion = /\?|please answer|can you|commercial|license|invoice|reply/i.test(txt);
-      emailNudge.style.display = (!hasEmail && looksLikeQuestion) ? "block" : "none";
+      if (emailNudge && emailInput) {
+        const hasEmail = emailInput.value.trim().length > 0;
+        const looksLikeQuestion = /\?|please answer|can you|commercial|license|invoice|reply/i.test(txt);
+        emailNudge.style.display = (!hasEmail && looksLikeQuestion) ? "block" : "none";
+      }
+      if (scriptNudge) {
+        const studioInput = document.getElementById("textInput");
+        const studioHasDefault = studioInput && studioInput.value.trim().startsWith("Welcome to PureTTS!");
+        const hasMultipleLines = txt.split(/\n+/).filter((l) => l.trim().length > 0).length >= 3;
+        const looksLikeFeedback = /\b(bug|error|voice|sound|audio|pronounc|speed|slow|fast|robot|feature|request|fix|issue|broken|quality|rating|great|love|commercial|license|subscription|price|vip|pdf|download|wav|srt)\b/i.test(txt);
+        const looksLikePastedScript = Boolean(studioInput) && ((txt.length >= 220 && !looksLikeFeedback) || (studioHasDefault && hasMultipleLines && txt.length >= 120));
+        scriptNudge.style.display = looksLikePastedScript ? "block" : "none";
+      }
     }
-    msgInput.addEventListener("input", updateEmailNudge);
-    emailInput.addEventListener("input", updateEmailNudge);
+    msgInput.addEventListener("input", updateFormNudges);
+    emailInput.addEventListener("input", updateFormNudges);
+    if (moveToStudioBtn) {
+      moveToStudioBtn.addEventListener("click", () => {
+        const studioInput = document.getElementById("textInput");
+        const scriptText = msgInput.value.trim();
+        if (studioInput && scriptText) {
+          studioInput.value = scriptText;
+          studioInput.dispatchEvent(new Event("input", { bubbles: true }));
+          msgInput.value = "";
+          if (scriptNudge) scriptNudge.style.display = "none";
+          closeFeedbackModal();
+          studioInput.scrollIntoView({ behavior: "smooth", block: "center" });
+          studioInput.focus();
+          trackGAEvent("feedback_script_moved_to_studio", { char_length: scriptText.length });
+        }
+      });
+    }
     const submitQuickBtn = modalBackdrop.querySelector("#fbSubmitQuickBtn");
     const submitIcon = modalBackdrop.querySelector("#fbSubmitIcon");
     const submitText = modalBackdrop.querySelector("#fbSubmitText");
