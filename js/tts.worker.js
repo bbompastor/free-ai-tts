@@ -3538,15 +3538,28 @@ function buildChunksWithSpeakers(rawText, defaultVoice, maxChars, firstChunkMaxC
 
   const isBulletOrListLine = (s) => /^(?:[-*+•▪▸►◦‣⁃]|\d+[.)])\s+/.test(s);
   const isAllCapsHeading = (s) => s.length >= 4 && s.length <= 90 && /[A-Z]/.test(s) && s === s.toUpperCase();
-  const endsSentence = (s) => /[.!?।。！？؟۔:]$/.test(s);
+  const endsSentence = (s) => /[.!?।。！？؟۔:]["'”’»)\]}]*$/.test(s);
+  const isHorizontalRule = (s) => /^\s*(?:[-*_~=+]{3,})\s*$/.test(s);
 
   for (const block of rawBlocks) {
     const rawLines = block.split("\n").map(l => l.trim()).filter(Boolean);
     if (rawLines.length === 0) continue;
+    if (rawLines.every(isHorizontalRule)) {
+      rawSegments.push({ text: "[short pause]", voice: activeVoice, isBlockEnd: true });
+      continue;
+    }
 
     let currentPara = "";
     for (let i = 0; i < rawLines.length; i++) {
       let line = rawLines[i];
+      if (isHorizontalRule(line)) {
+        if (currentPara) {
+          rawSegments.push({ text: currentPara, voice: activeVoice, isBlockEnd: true });
+          currentPara = "";
+        }
+        rawSegments.push({ text: "[short pause]", voice: activeVoice, isBlockEnd: true });
+        continue;
+      }
       let switchedSpeaker = false;
 
       // Match "[Speaker]: text" or "Speaker: text" at start of line
@@ -3555,7 +3568,7 @@ function buildChunksWithSpeakers(rawText, defaultVoice, maxChars, firstChunkMaxC
         const rawSpeaker = (tagMatch[1] || tagMatch[2] || "").trim().toLowerCase();
         if (SPEAKER_NAME_TO_VOICE[rawSpeaker]) {
           if (currentPara) {
-            rawSegments.push({ text: currentPara, voice: activeVoice });
+            rawSegments.push({ text: currentPara, voice: activeVoice, isBlockEnd: true });
             currentPara = "";
           }
           activeVoice = SPEAKER_NAME_TO_VOICE[rawSpeaker];
@@ -3581,7 +3594,7 @@ function buildChunksWithSpeakers(rawText, defaultVoice, maxChars, firstChunkMaxC
           (prevLine.length < 42 && !endsSentence(prevLine) && /^[A-Z]/.test(line) && !/^[a-z]/.test(line));
 
         if (shouldBreak) {
-          rawSegments.push({ text: currentPara, voice: activeVoice });
+          rawSegments.push({ text: currentPara, voice: activeVoice, isBlockEnd: true });
           currentPara = line;
         } else {
           // Repair end-of-line hyphenation (e.g. "con-\nciliation" -> "conciliation") or join with space
@@ -3594,7 +3607,7 @@ function buildChunksWithSpeakers(rawText, defaultVoice, maxChars, firstChunkMaxC
       }
     }
     if (currentPara) {
-      rawSegments.push({ text: currentPara, voice: activeVoice });
+      rawSegments.push({ text: currentPara, voice: activeVoice, isBlockEnd: true });
     }
   }
 
@@ -3605,6 +3618,7 @@ function buildChunksWithSpeakers(rawText, defaultVoice, maxChars, firstChunkMaxC
 
   for (const seg of rawSegments) {
     const parts = seg.text.split(/(\[[^\]]{1,80}\])/g);
+    const segStartLen = styledSegments.length;
     for (const part of parts) {
       if (!part) continue;
       const bracketMatch = part.match(/^\[([^\]]{1,80})\]$/);
@@ -3625,9 +3639,10 @@ function buildChunksWithSpeakers(rawText, defaultVoice, maxChars, firstChunkMaxC
         // Strip leading colon left behind if user wrote "[Mysterious]: text"
         const cleanPart = part.replace(/^\s*:\s+/, "").trim();
         if (!cleanPart) continue;
-        // If only punctuation remains after stripping an inline tag/citation (e.g. "[1]."), attach it to previous segment
-        if (/^[.,!?;:—…'"”’»)]+$/.test(cleanPart)) {
-          if (styledSegments.length > 0) {
+        // If only punctuation remains after stripping an inline tag/citation (e.g. "[1].") in the SAME paragraph, attach it to previous segment;
+        // otherwise drop standalone punctuation-only blocks so Kokoro never hallucinates on lone quotes/dots.
+        if (/^[.,!?;:—…'"“”‘’«»()[\]{}]+$/.test(cleanPart)) {
+          if (styledSegments.length > segStartLen) {
             styledSegments[styledSegments.length - 1].text += cleanPart;
           }
           continue;
@@ -3636,10 +3651,14 @@ function buildChunksWithSpeakers(rawText, defaultVoice, maxChars, firstChunkMaxC
           text: cleanPart,
           voice: seg.voice,
           style: { ...activeStyle },
-          pauseBeforeSec: pendingPauseSec
+          pauseBeforeSec: pendingPauseSec,
+          isBlockEnd: false
         });
         pendingPauseSec = 0;
       }
+    }
+    if (seg.isBlockEnd && styledSegments.length > segStartLen) {
+      styledSegments[styledSegments.length - 1].isBlockEnd = true;
     }
   }
 
@@ -3652,11 +3671,94 @@ function buildChunksWithSpeakers(rawText, defaultVoice, maxChars, firstChunkMaxC
         text: subChunks[s],
         voice: seg.voice,
         style: seg.style,
-        pauseBeforeSec: s === 0 ? seg.pauseBeforeSec : 0
+        pauseBeforeSec: s === 0 ? seg.pauseBeforeSec : 0,
+        isBlockEnd: seg.isBlockEnd && s === subChunks.length - 1
       });
     }
   }
   return chunkItems;
+}
+
+/**
+ * Returns true if a string contains at least one speakable letter or digit in any script.
+ * Prevents punctuation-only chunks (like `"` or `.`) from ever reaching Kokoro/Piper and causing hallucinations.
+ */
+function hasSpeakableContent(str) {
+  if (!str) return false;
+  return /[\p{L}\p{N}]/u.test(str);
+}
+
+/**
+ * Losslessly splits a paragraph into sentences.
+ * Unlike `.match(...)`, this scans sentence boundaries and slices the original string so it is
+ * mathematically impossible to drop text containing periods inside quotes (`"Children."`),
+ * URLs (`puretts.com`), decimals (`2.0`), or abbreviations (`Dr. Smith`, `1. Open`).
+ */
+function splitIntoSentences(para) {
+  const sentences = [];
+  const boundaryRe = /(?:[.!?؟۔]+["'”’»)\]}]*(?=\s+|$)|[।。！？]+["'”’»)」』】\]]*(?=\s*|$))/g;
+  const nonBreakAbbrevRe = /(?:^|\s)(?:Mr|Mrs|Ms|Dr|Prof|Sr|Jr|St|vs|etc|Inc|Ltd|Co|Fig|No|Vol|Dept|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec|e\.g|i\.e|\d{1,3})\.$/i;
+
+  let lastIdx = 0;
+  let match;
+  while ((match = boundaryRe.exec(para)) !== null) {
+    const endIdx = match.index + match[0].length;
+    const candidate = para.slice(lastIdx, endIdx).trim();
+    if (endIdx < para.length && nonBreakAbbrevRe.test(candidate)) {
+      continue;
+    }
+    // Keep dotted acronyms like "U.S.A." together when followed by a lowercase word
+    if (endIdx < para.length && /(?:^|\s)(?:[A-Za-z]\.){2,}$/.test(candidate)) {
+      const rest = para.slice(endIdx).trimStart();
+      if (/^[a-z]/.test(rest)) {
+        continue;
+      }
+    }
+    if (candidate) {
+      sentences.push(candidate);
+    }
+    lastIdx = endIdx;
+    while (lastIdx < para.length && /\s/.test(para[lastIdx])) {
+      lastIdx++;
+    }
+    boundaryRe.lastIndex = lastIdx;
+  }
+
+  if (lastIdx < para.length) {
+    const tail = para.slice(lastIdx).trim();
+    if (tail) sentences.push(tail);
+  }
+  return sentences.length > 0 ? sentences : [para];
+}
+
+/**
+ * Losslessly splits a long sentence into natural clauses on commas/semicolons/colons/em-dashes,
+ * preserving numbers like `1,000`, times like `10:30`, and quoted clauses like `"Save,"`.
+ */
+function splitIntoClauses(sentence) {
+  const clauses = [];
+  const boundaryRe = /(?:[,;:—]+["'”’»)\]}]*(?=\s+|$)|[、，；：،؛]+["'”’»)」』】\]]*(?=\s*|$))/g;
+
+  let lastIdx = 0;
+  let match;
+  while ((match = boundaryRe.exec(sentence)) !== null) {
+    const endIdx = match.index + match[0].length;
+    const candidate = sentence.slice(lastIdx, endIdx).trim();
+    if (candidate) {
+      clauses.push(candidate);
+    }
+    lastIdx = endIdx;
+    while (lastIdx < sentence.length && /\s/.test(sentence[lastIdx])) {
+      lastIdx++;
+    }
+    boundaryRe.lastIndex = lastIdx;
+  }
+
+  if (lastIdx < sentence.length) {
+    const tail = sentence.slice(lastIdx).trim();
+    if (tail) clauses.push(tail);
+  }
+  return clauses.length > 0 ? clauses : [sentence];
 }
 
 /**
@@ -3688,7 +3790,7 @@ function chunkText(text, maxChars = 240, firstChunkMaxChars = maxChars) {
   }
 
   for (const para of rawParagraphs) {
-    const sentences = para.match(/[^.!?।。！？؟۔]+[.!?।。！？؟۔]+(\s|$)|[^.!?।。！？؟۔]+$/g) || [para];
+    const sentences = splitIntoSentences(para);
     let current = "";
 
     for (let sentence of sentences) {
@@ -3722,7 +3824,7 @@ function chunkText(text, maxChars = 240, firstChunkMaxChars = maxChars) {
         }
         const limitAfterPush = chunks.length === 0 ? firstChunkMaxChars : maxChars;
         if (sentence.length > limitAfterPush) {
-          const clauses = sentence.match(/[^,;:—、，；：،؛]+[,;:—、，；：،؛]+(\s|$)|[^,;:—、，；：،؛]+$/g) || [sentence];
+          const clauses = splitIntoClauses(sentence);
           let sub = "";
           for (let clause of clauses) {
             clause = clause.trim();
@@ -3763,7 +3865,7 @@ function chunkText(text, maxChars = 240, firstChunkMaxChars = maxChars) {
     if (current) chunks.push(current);
   }
 
-  const finalChunks = chunks.filter(c => c.trim().length > 0);
+  const finalChunks = chunks.filter(c => hasSpeakableContent(c));
   // Final guard: never leave an ultra-short (<30 char) first chunk stranded when chunk 1 fits cleanly
   if (finalChunks.length >= 2 && finalChunks[0].length < 30 && (finalChunks[0].length + 1 + finalChunks[1].length) <= Math.max(maxChars, 160)) {
     finalChunks[0] = finalChunks[0] + " " + finalChunks[1];
@@ -3959,9 +4061,13 @@ self.onmessage = async (e) => {
         }
 
         const chunk = chunkItems[i].text;
+        if (!hasSpeakableContent(chunk)) {
+          continue;
+        }
         const chunkVoice = chunkItems[i].voice || selectedVoice;
         const chunkStyle = chunkItems[i].style || DEFAULT_DELIVERY_STYLE;
         const pauseBeforeSec = chunkItems[i].pauseBeforeSec || 0;
+        const isBlockEnd = Boolean(chunkItems[i].isBlockEnd);
         const chunkSpeedValue = Math.max(0.5, Math.min(2.0, +(speedValue * (chunkStyle.speedMult || 1.0)).toFixed(3)));
         const progressPct = Math.round(((i + 1) / chunkItems.length) * 100);
 
@@ -4098,10 +4204,13 @@ self.onmessage = async (e) => {
           if (i < chunkItems.length - 1) {
             const trimmedChunkText = chunk.trim();
             let pauseSec = 0;
-            if (/[.!?।。！？؟۔]["'”’»)]*$/.test(trimmedChunkText)) {
-              pauseSec = 0.16 + (chunkStyle.pauseAfterBonus || 0);
-            } else if (/[,;:—…،؛、，；：]["'”’»)]*$/.test(trimmedChunkText)) {
+            if (/[.!?।。！？؟۔]["'”’»)\]}]*$/.test(trimmedChunkText)) {
+              pauseSec = (isBlockEnd ? 0.24 : 0.16) + (chunkStyle.pauseAfterBonus || 0);
+            } else if (/[,;:—…،؛、，；：]["'”’»)\]}]*$/.test(trimmedChunkText)) {
               pauseSec = 0.065 + (chunkStyle.pauseAfterBonus ? chunkStyle.pauseAfterBonus * 0.4 : 0);
+            } else if (isBlockEnd) {
+              // Natural beat after unpunctuated headings/step titles (e.g. "How to Add Child Customers in Flexpoint")
+              pauseSec = 0.22 + (chunkStyle.pauseAfterBonus || 0);
             }
             if (pauseSec > 0) {
               const pauseSamples = new Float32Array(Math.round(sampleRate * pauseSec));
