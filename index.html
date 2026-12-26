@@ -643,6 +643,7 @@ Paste your script, article, or study notes here, choose your preferred voice, an
       <h3 style="color: #fff; font-size: 1.15rem; margin: 22px 0 10px;">Pro Tips for Directing Natural Pacing &amp; Inflection</h3>
       <p style="color: var(--text-muted); font-size: 0.95rem; margin-bottom: 12px;">Because Kokoro-82M predicts prosody from syntax and punctuation, small edits to your script give you fine-grained control over emphasis and pauses:</p>
       <ul style="color: var(--text-muted); font-size: 0.94rem; padding-left: 22px; margin-bottom: 14px;">
+        <li style="margin-bottom: 8px;"><strong style="color: #e2e8f0;">Direct Emotions &amp; Pauses with Bracket Tags:</strong> Place stage directions like <code>[Excited]</code>, <code>[Angry]</code>, <code>[Whispering]</code>, <code>[Sad]</code>, <code>[Storytelling]</code>, <code>[Calm]</code>, or <code>[1.5s pause]</code> before any line. PureTTS applies neural prosody transfer (modulating Kokoro's prosody vector while preserving your speaker's voice) without reading the brackets aloud.</li>
         <li style="margin-bottom: 8px;"><strong style="color: #e2e8f0;">Use Em-Dashes (—) for Conversational Beats:</strong> Placing an em-dash or semicolon mid-sentence creates a natural 250ms breath pause without dropping the speaker's vocal pitch the way a full period does.</li>
         <li style="margin-bottom: 8px;"><strong style="color: #e2e8f0;">Spell Out Ambiguous Abbreviations:</strong> Write technical units or initialisms phonetically (for example, <code>twenty-four kilohertz</code> instead of <code>24kHz</code>, or <code>A.I.</code> with periods) when you want deliberate word stress.</li>
         <li style="margin-bottom: 8px;"><strong style="color: #e2e8f0;">Keep Sentences Under 40 Words:</strong> Shorter, well-punctuated sentences allow the neural duration predictor to place natural breath intakes between clauses. See our <a href="guides.html" style="color: #c084fc; text-decoration: underline;">Voice Directing &amp; WAV Mastering Handbook</a> for complete examples.</li>
@@ -1245,7 +1246,7 @@ audioDuration.textContent = `⏳ Buffering Part ${nextIndex + 1} of ${tot}...`;
 });
 function getWorker() {
 if (worker) return worker;
-worker = new Worker("./js/tts.worker.js?v=24", { type: "module" });
+worker = new Worker("./js/tts.worker.js?v=25", { type: "module" });
 worker.onmessage = (e) => {
 if (isStopping) return;
 const { status, data, blob, srtContent, partialBlob, partialDuration, elapsed, totalDuration, chunksProcessed, totalChunks, message, percent, current, total, chunkIndex, chunkBlob, chunkDuration } = e.data;

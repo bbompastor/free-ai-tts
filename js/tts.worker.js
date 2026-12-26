@@ -3037,29 +3037,119 @@ function resolveVoiceBinName(voiceId) {
 }
 
 /**
- * Phonemizes English (en-US / en-GB) text into Kokoro-compatible IPA phonemes for custom blended voice vectors.
+ * Returns true if the given Kokoro voice ID is a male voice (used for gender-matched emotion prosody transfer).
  */
-async function phonemizeEnglishForKokoro(text, isBritish = false) {
-  const lang = isBritish ? "en" : "en-us";
-  const arr = await espeakPhonemize(text, lang);
-  let ipa = (Array.isArray(arr) ? arr.join(" ") : String(arr || ""))
-    .replace(/kəkˈoːɹoʊ/g, "kˈoʊkəɹoʊ")
-    .replace(/kəkˈɔːɹəʊ/g, "kˈəʊkəɹəʊ")
-    .replace(/ʲ/g, "j")
-    .replace(/r/g, "ɹ")
-    .replace(/x/g, "k")
-    .replace(/ɬ/g, "l")
-    .trim();
-  if (!isBritish) {
-    ipa = ipa.replace(/(?<=nˈaɪn)ti(?!ː)/g, "di");
+function isMaleKokoroVoice(voiceId) {
+  const v = String(voiceId || "").toLowerCase();
+  if (/^[a-z]m_/.test(v)) return true;
+  if (/(?:_alex|_santa|_mateo|_mateus|_duarte|_nicola|_kumo|_omega|_psi|_yunjian|_yunxi|_yunxia|_yunyang|_lukas|_markus|_hamza|_bilal|_omar|_tariq|_budi|_emre|_dmitri)$/.test(v)) {
+    return true;
   }
-  return ipa;
+  return false;
 }
 
 /**
- * Synthesizes a chunk of text with an optional blended 256-dim style vector (Voice A + Voice B).
+ * Selects a gender-matched expressive Kokoro-82M prosody donor voice for Neural Prosody Transfer.
+ * Kokoro-82M's 256-dim style vector splits cleanly into:
+ *  - [0..127]: Speaker Timbre / Identity (kept mostly from the user's chosen voice)
+ *  - [128..255]: Prosody / Pitch Contour (F0) / Energy / Rhythm (blended from the expressive donor)
  */
-async function generateChunkWithVoiceOrBlend(tts, chunkTextStr, primaryVoiceId, speedValue, blendVoiceId = null, blendWeight = 0) {
+function getEmotionProsodyDonor(emotion, primaryVoiceId) {
+  if (!emotion || emotion === "neutral") return null;
+  const male = isMaleKokoroVoice(primaryVoiceId);
+  switch (emotion) {
+    case "excited":
+      return male
+        ? { bin: "am_puck", prosodyWeight: 0.72, timbreWeight: 0.14 }
+        : { bin: "af_sky", prosodyWeight: 0.68, timbreWeight: 0.14 };
+    case "angry":
+      return male
+        ? { bin: "am_fenrir", prosodyWeight: 0.75, timbreWeight: 0.22 }
+        : { bin: "af_kore", prosodyWeight: 0.70, timbreWeight: 0.18 };
+    case "whisper":
+      return male
+        ? { bin: "af_nicole", prosodyWeight: 0.58, timbreWeight: 0.08 }
+        : { bin: "af_nicole", prosodyWeight: 0.72, timbreWeight: 0.24 };
+    case "sad":
+      return male
+        ? { bin: "bm_fable", prosodyWeight: 0.65, timbreWeight: 0.12 }
+        : { bin: "af_sarah", prosodyWeight: 0.65, timbreWeight: 0.15 };
+    case "scared":
+      return male
+        ? { bin: "am_echo", prosodyWeight: 0.65, timbreWeight: 0.12 }
+        : { bin: "af_nicole", prosodyWeight: 0.65, timbreWeight: 0.15 };
+    case "storytelling":
+      return male
+        ? { bin: "bm_fable", prosodyWeight: 0.55, timbreWeight: 0.10 }
+        : { bin: "af_heart", prosodyWeight: 0.55, timbreWeight: 0.10 };
+    case "warm":
+      return male
+        ? { bin: "am_michael", prosodyWeight: 0.50, timbreWeight: 0.10 }
+        : { bin: "af_heart", prosodyWeight: 0.55, timbreWeight: 0.10 };
+    default:
+      return null;
+  }
+}
+
+/**
+ * Phonemizes English (en-US / en-GB) text into Kokoro-compatible IPA phonemes while
+ * preserving punctuation (!, ?, ,, ., ;, :, —, …, “, ”) so exclamation and question contours stay intact.
+ */
+async function phonemizeEnglishForKokoro(text, isBritish = false) {
+  const lang = isBritish ? "en" : "en-us";
+  // Normalize smart/straight quotes and split on punctuation so eSpeak never strips !, ?, or clause pauses
+  let quoteOpen = true;
+  const quoteNorm = String(text || "").replace(/"/g, () => {
+    const q = quoteOpen ? "“" : "”";
+    quoteOpen = !quoteOpen;
+    return q;
+  });
+  const parts = quoteNorm.split(/([,;:.!?—…“”()]+)/g);
+  const out = [];
+
+  for (const part of parts) {
+    if (!part) continue;
+    if (/^[,;:.!?—…“”()]+$/.test(part)) {
+      const cleanPunct = part.replace(/[()]/g, "");
+      if (cleanPunct) {
+        if (out.length > 0 && !/^[“]/.test(cleanPunct)) {
+          out[out.length - 1] += cleanPunct;
+        } else {
+          out.push(cleanPunct);
+        }
+      }
+    } else if (part.trim()) {
+      const arr = await espeakPhonemize(part.trim(), lang);
+      let ipa = (Array.isArray(arr) ? arr.join(" ") : String(arr || ""))
+        .replace(/kəkˈoːɹoʊ/g, "kˈoʊkəɹoʊ")
+        .replace(/kəkˈɔːɹəʊ/g, "kˈəʊkəɹəʊ")
+        .replace(/tʃ/g, "ʧ")
+        .replace(/dʒ/g, "ʤ")
+        .replace(/ʲ/g, "j")
+        .replace(/r/g, "ɹ")
+        .replace(/x/g, "k")
+        .replace(/ɬ/g, "l")
+        .trim();
+      if (!isBritish) {
+        ipa = ipa.replace(/(?<=nˈaɪn)ti(?!ː)/g, "di");
+      }
+      if (ipa) {
+        if (out.length > 0 && out[out.length - 1].endsWith("“")) {
+          out[out.length - 1] += ipa;
+        } else {
+          out.push(ipa);
+        }
+      }
+    }
+  }
+  return out.join(" ").replace(/\s+/g, " ").trim();
+}
+
+/**
+ * Synthesizes a chunk of text with optional Voice Blending AND Neural Emotion Prosody Transfer
+ * using Kokoro-82M's 256-dim style vector (indices 0..127 = timbre, indices 128..255 = prosody/emotion).
+ */
+async function generateChunkWithVoiceOrBlend(tts, chunkTextStr, primaryVoiceId, speedValue, blendVoiceId = null, blendWeight = 0, deliveryStyle = null) {
   // Apply subtle natural cadence calibration for slower baseline embeddings (am_adam, bm_george)
   // so 1.0x slider speed sounds energetic and well-paced rather than dragging.
   let effectiveSpeed = speedValue;
@@ -3069,27 +3159,46 @@ async function generateChunkWithVoiceOrBlend(tts, chunkTextStr, primaryVoiceId, 
     effectiveSpeed = Math.min(2.0, +(speedValue * 1.04).toFixed(3));
   }
 
+  // If the user explicitly directed [Excited]/[Exciting]/[Angry]/[Shouting] on a flat declarative sentence,
+  // reinforce trailing period/bare ending with '!' so Kokoro's prosody predictor generates an expressive pitch arc.
+  let synthText = chunkTextStr;
+  if (deliveryStyle && deliveryStyle.exclaimHint) {
+    const trimmed = synthText.trim();
+    if (trimmed && !/[!?！？]["'”’»)\]}]*$/.test(trimmed)) {
+      if (/\.(["'”’»)\]}]*)$/.test(trimmed)) {
+        synthText = trimmed.replace(/\.(["'”’»)\]}]*)$/, "!$1");
+      } else if (!/[,;:—…]$/.test(trimmed)) {
+        synthText = trimmed + "!";
+      }
+    }
+  }
+
   const useBlend = Boolean(blendVoiceId && blendWeight > 0 && blendVoiceId !== primaryVoiceId);
   const isPrimaryMultilingual = Boolean(PORTUGUESE_VOICE_MAP[primaryVoiceId]);
+  const binA = resolveVoiceBinName(primaryVoiceId);
+  const emotionDonor = deliveryStyle && deliveryStyle.emotion && deliveryStyle.emotion !== "neutral"
+    ? getEmotionProsodyDonor(deliveryStyle.emotion, primaryVoiceId)
+    : null;
+  const useEmotionProsody = Boolean(emotionDonor && emotionDonor.bin && emotionDonor.bin !== binA);
 
-  if (!useBlend) {
+  if (!useBlend && !useEmotionProsody) {
     if (isPrimaryMultilingual) {
-      return await generatePortugueseChunk(tts, chunkTextStr, primaryVoiceId, effectiveSpeed);
+      return await generatePortugueseChunk(tts, synthText, primaryVoiceId, effectiveSpeed);
     }
-    return await tts.generate(chunkTextStr, {
+    return await tts.generate(synthText, {
       voice: primaryVoiceId,
       speed: effectiveSpeed
     });
   }
 
-  // Custom Voice Blender path: interpolate 256-dim style vectors of Primary Voice and Secondary Voice
+  // Direct Kokoro Style-Vector path (supports Voice Blender + Neural Emotion Prosody Transfer)
   let phonemes = "";
   if (isPrimaryMultilingual) {
     const voiceCfg = PORTUGUESE_VOICE_MAP[primaryVoiceId];
-    phonemes = await phonemizePortugueseKeepPunctuation(chunkTextStr, voiceCfg.lang);
+    phonemes = await phonemizePortugueseKeepPunctuation(synthText, voiceCfg.lang);
   } else {
     const isBritish = primaryVoiceId.startsWith("b");
-    phonemes = await phonemizeEnglishForKokoro(chunkTextStr, isBritish);
+    phonemes = await phonemizeEnglishForKokoro(synthText, isBritish);
   }
 
   if (!phonemes) {
@@ -3102,20 +3211,39 @@ async function generateChunkWithVoiceOrBlend(tts, chunkTextStr, primaryVoiceId, 
   const numTokens = Math.min(Math.max(seqLen - 2, 0), 509);
   const offset = numTokens * STYLE_DIM;
 
-  const binA = resolveVoiceBinName(primaryVoiceId);
-  const binB = resolveVoiceBinName(blendVoiceId);
-  const [voiceDataA, voiceDataB] = await Promise.all([
-    getCustomVoiceData(binA),
-    getCustomVoiceData(binB)
-  ]);
-
-  const sliceA = voiceDataA.slice(offset, offset + STYLE_DIM);
-  const sliceB = voiceDataB.slice(offset, offset + STYLE_DIM);
+  const voiceDataA = await getCustomVoiceData(binA);
   const mixedSlice = new Float32Array(STYLE_DIM);
-  const wB = Math.max(0, Math.min(1, parseFloat(blendWeight) || 0));
-  const wA = 1 - wB;
   for (let k = 0; k < STYLE_DIM; k++) {
-    mixedSlice[k] = wA * (sliceA[k] || 0) + wB * (sliceB[k] || 0);
+    mixedSlice[k] = voiceDataA[offset + k] || 0;
+  }
+
+  // 1. Optional user Voice Blender interpolation across full 256-dim vector
+  if (useBlend) {
+    const binB = resolveVoiceBinName(blendVoiceId);
+    const voiceDataB = await getCustomVoiceData(binB);
+    const wB = Math.max(0, Math.min(1, parseFloat(blendWeight) || 0));
+    const wA = 1 - wB;
+    for (let k = 0; k < STYLE_DIM; k++) {
+      mixedSlice[k] = wA * mixedSlice[k] + wB * (voiceDataB[offset + k] || 0);
+    }
+  }
+
+  // 2. Neural Emotion Prosody Transfer:
+  // Preserve speaker timbre in [0..127] while injecting expressive pitch/energy prosody in [128..255]
+  if (useEmotionProsody) {
+    try {
+      const donorData = await getCustomVoiceData(emotionDonor.bin);
+      const tW = Math.max(0, Math.min(0.35, emotionDonor.timbreWeight || 0));
+      const pW = Math.max(0, Math.min(0.85, emotionDonor.prosodyWeight || 0));
+      for (let k = 0; k < 128; k++) {
+        mixedSlice[k] = (1 - tW) * mixedSlice[k] + tW * (donorData[offset + k] || 0);
+      }
+      for (let k = 128; k < STYLE_DIM; k++) {
+        mixedSlice[k] = (1 - pW) * mixedSlice[k] + pW * (donorData[offset + k] || 0);
+      }
+    } catch (donorErr) {
+      console.warn("Emotion prosody donor load skipped, using base voice + acoustic shaping:", donorErr);
+    }
   }
 
   const TensorCtor = input_ids.constructor;
@@ -3406,15 +3534,18 @@ const SPEAKER_NAME_TO_VOICE = {
 };
 
 const DEFAULT_DELIVERY_STYLE = Object.freeze({
+  emotion: "neutral",
   speedMult: 1.0,
   gain: 1.0,
   whisper: false,
+  eqMode: "none",
+  exclaimHint: false,
   pauseAfterBonus: 0
 });
 
 /**
- * Parses a bracketed stage/emotion/pacing tag like "[Mysterious, whispering, slow]",
- * "[Curious, storytelling]", "[long pause]", or "[2s pause]" into acoustic delivery parameters.
+ * Parses a bracketed stage/emotion/pacing tag like "[Exciting]", "[Mysterious, whispering, slow]",
+ * "[Angry]", "[Sad]", "[Curious, storytelling]", "[long pause]", or "[2s pause]" into neural + acoustic delivery parameters.
  */
 function parseEmotionDirective(rawInner) {
   const inner = String(rawInner || "").trim().toLowerCase();
@@ -3432,9 +3563,11 @@ function parseEmotionDirective(rawInner) {
     pauseSec = 0.75;
   }
 
+  const hasEmotionCue = /\b(?:whisper|hush|quiet|soft|intimat|gentle|gently|tender|sooth|secret|slow|mysteri|eeri|creep|ominous|spook|haunt|suspens|dramat|solemn|somber|sombre|sad|cry|weep|sob|melanchol|heartbrok|depress|sorrow|grief|grave|serious|dark|reflect|thoughtful|cautious|tense|nerv|fear|scar|terrif|anxi|trembl|fast|quick|rapid|hurri|urgent|panic|frantic|excit|energ|enthusias|upbeat|eager|cheer|happ|joy|playful|thrill|surpris|amaz|shock|angr|anger|furi|mad|rag|shout|yell|scream|loud|command|intens|fierc|stern|emphat|firm|confiden|bold|curio|storytell|warm|friendl|conversational|calm|neutral|normal|reset)\w*\b/.test(inner);
+
   // Pure pause / SFX tags do not override the current emotional style
   const isPurePauseOrSfx =
-    (pauseSec > 0 && !/\b(?:whisper|slow|fast|excited|angry|sad|mysterious|curious|storytelling|calm|dramatic|tense|urgent|soft|loud|warm|happy|serious|somber|eerie|creepy|gentle|neutral|normal)\w*\b/.test(inner)) ||
+    (pauseSec > 0 && !hasEmotionCue) ||
     /^(?:sfx|sound|music|audio|fx)\s*:/i.test(inner) ||
     /^(?:chuckles?|laughs?|giggles?|coughs?|clears?\s+throat|applause|footsteps|whistle|whistles)$/i.test(inner);
 
@@ -3442,57 +3575,113 @@ function parseEmotionDirective(rawInner) {
     return { pauseSec, style: null };
   }
 
+  // Explicit reset back to neutral delivery
+  if (/^(?:neutral|normal|default|reset|plain|calm)$/.test(inner)) {
+    return { pauseSec, style: { ...DEFAULT_DELIVERY_STYLE } };
+  }
+
+  let emotion = "neutral";
   let speedMult = 1.0;
   let gain = 1.0;
   let whisper = false;
+  let eqMode = "none";
+  let exclaimHint = false;
   let pauseAfterBonus = 0;
 
-  if (/\b(?:whisper\w*|hushed|quiet\w*|soft\w*|intimate|gentle|gently|tender\w*|soothing)\b/.test(inner)) {
-    whisper = true;
-    speedMult *= 0.88;
-    gain *= 0.72;
-    pauseAfterBonus += 0.2;
-  }
-  if (/\b(?:slow\w*|mysterious\w*|eerie|creepy|ominous|spooky|haunting|suspense\w*|dramatic\w*|solemn|somber|sombre|sad\w*|melanchol\w*|grave|serious\w*|dark\w*|reflective|thoughtful|cautious\w*|tense|nervous\w*|fearful|scared|terrified)\b/.test(inner)) {
-    speedMult *= 0.90;
-    pauseAfterBonus += 0.22;
-  }
-  if (/\b(?:fast|quick\w*|rapid\w*|hurried|urgent\w*|panic\w*|frantic\w*|excited\w*|energetic\w*|enthusiastic\w*|upbeat|eager\w*|cheerful\w*|happy|joyful\w*|playful\w*|thrilled)\b/.test(inner)) {
+  // 1. Excited / Happy / Energetic / Enthusiastic / Thrilled / Surprised
+  if (/\b(?:excit\w*|energ\w*|enthusias\w*|upbeat|eager\w*|cheer\w*|happ\w*|joy\w*|playful\w*|thrill\w*|surpris\w*|amaz\w*|elated|hyped)\b/.test(inner)) {
+    emotion = "excited";
     speedMult *= 1.12;
-    gain *= 1.06;
-  }
-  if (/\b(?:angry|furious|shout\w*|yell\w*|loud\w*|commanding|intense\w*|fierce\w*|stern\w*|emphatic\w*|firm\w*|confident\w*|bold\w*)\b/.test(inner)) {
-    speedMult *= 1.04;
-    gain *= 1.14;
+    gain *= 1.09;
+    eqMode = "bright";
+    exclaimHint = true;
   }
 
-  speedMult = Math.max(0.76, Math.min(1.25, +speedMult.toFixed(3)));
-  gain = Math.max(0.55, Math.min(1.22, +gain.toFixed(3)));
+  // 2. Angry / Furious / Shouting / Intense / Urgent / Commanding
+  if (/\b(?:angr\w*|anger|furi\w*|mad|rag\w*|shout\w*|yell\w*|scream\w*|loud\w*|command\w*|intens\w*|fierc\w*|stern\w*|emphat\w*|firm\w*|bold\w*)\b/.test(inner)) {
+    emotion = "angry";
+    speedMult *= 1.06;
+    gain *= 1.17;
+    eqMode = "intense";
+    exclaimHint = true;
+  }
+
+  // 3. Whispering / Hushed / Soft / Intimate / Secretive
+  if (/\b(?:whisper\w*|hush\w*|quiet\w*|soft\w*|intimat\w*|secret\w*|gentle|gently|sooth\w*)\b/.test(inner)) {
+    emotion = "whisper";
+    whisper = true;
+    eqMode = "whisper";
+    speedMult *= 0.88;
+    gain *= 0.76;
+    pauseAfterBonus += 0.2;
+    exclaimHint = false;
+  }
+
+  // 4. Sad / Somber / Melancholic / Heartbroken / Crying / Solemn
+  if (/\b(?:sad\w*|cry\w*|weep\w*|sob\w*|melanchol\w*|heartbrok\w*|depress\w*|sorrow\w*|grief|somber|sombre|solemn|grave|tender\w*|reflect\w*|thoughtful\w*|sympath\w*|regret\w*)\b/.test(inner)) {
+    if (emotion === "neutral") emotion = "sad";
+    if (eqMode === "none") eqMode = "warm";
+    speedMult *= 0.87;
+    gain *= 0.91;
+    pauseAfterBonus += 0.22;
+  }
+
+  // 5. Scared / Fearful / Terrified / Nervous / Anxious / Tense / Panic
+  if (/\b(?:scar\w*|fear\w*|terrif\w*|anxi\w*|nerv\w*|trembl\w*|tense|suspens\w*|panic\w*|frantic\w*)\b/.test(inner)) {
+    if (emotion === "neutral") emotion = "scared";
+    speedMult *= /\b(?:panic|frantic|urgent)\w*\b/.test(inner) ? 1.14 : 0.94;
+    pauseAfterBonus += 0.18;
+  }
+
+  // 6. Mysterious / Eerie / Creepy / Spooky / Dramatic / Curious / Storytelling / Warm
+  if (/\b(?:mysteri\w*|eeri\w*|creep\w*|ominous|spook\w*|haunt\w*|dark\w*|dramat\w*|curio\w*|storytell\w*|cautious\w*)\b/.test(inner)) {
+    if (emotion === "neutral") emotion = /\b(?:mysteri|eeri|creep|spook|haunt)\w*\b/.test(inner) ? "whisper" : "storytelling";
+    speedMult *= 0.91;
+    pauseAfterBonus += 0.2;
+  } else if (/\b(?:warm\w*|friendl\w*|conversational|confiden\w*)\b/.test(inner)) {
+    if (emotion === "neutral") emotion = "warm";
+    gain *= 1.03;
+  }
+
+  // Explicit pacing modifiers stack cleanly on top of any emotion
+  if (/\b(?:slow\w*)\b/.test(inner)) {
+    speedMult *= 0.88;
+    pauseAfterBonus += 0.18;
+  } else if (/\b(?:fast|quick\w*|rapid\w*|hurri\w*|urgent\w*)\b/.test(inner)) {
+    speedMult *= 1.12;
+  }
+
+  speedMult = Math.max(0.75, Math.min(1.26, +speedMult.toFixed(3)));
+  gain = Math.max(0.58, Math.min(1.24, +gain.toFixed(3)));
   pauseAfterBonus = Math.min(0.45, +pauseAfterBonus.toFixed(2));
 
   return {
     pauseSec,
-    style: { speedMult, gain, whisper, pauseAfterBonus }
+    style: { emotion, speedMult, gain, whisper, eqMode, exclaimHint, pauseAfterBonus }
   };
 }
 
 /**
- * Applies subtle acoustic delivery shaping (close-mic hushed EQ for whispers,
- * soft-limited dynamic gain for bold/soft directives) to a Float32Array PCM chunk.
+ * Applies acoustic delivery shaping matched to the active emotion directive:
+ * - "whisper": close-mic 220 Hz high-pass filter to thin chest resonance for hushed intimacy
+ * - "bright" (excited/happy): subtle upper-presence air lift so energetic delivery pops cleanly
+ * - "intense" (angry/bold): punchy presence emphasis + smooth tanh soft-limiting
+ * - "warm" (sad/somber): gentle high-frequency roll-off (~3.2 kHz) for softer, subdued warmth
  */
 function applyDeliveryStyleToAudio(pcm, sampleRate, style) {
   if (!pcm || pcm.length === 0 || !style) return pcm;
-  const needsFilter = Boolean(style.whisper);
+  const eqMode = style.eqMode || (style.whisper ? "whisper" : "none");
   const gain = typeof style.gain === "number" ? style.gain : 1.0;
-  if (!needsFilter && Math.abs(gain - 1.0) < 0.01) {
+  if (eqMode === "none" && Math.abs(gain - 1.0) < 0.01) {
     return pcm;
   }
 
+  const sr = sampleRate || 24000;
+  const dt = 1 / sr;
   const out = new Float32Array(pcm.length);
-  if (needsFilter) {
-    // Gentle 1st-order high-pass (~220 Hz) to thin chest resonance for an intimate hushed whisper feel
+
+  if (eqMode === "whisper") {
     const rc = 1 / (2 * Math.PI * 220);
-    const dt = 1 / (sampleRate || 24000);
     const alpha = rc / (rc + dt);
     let prevIn = 0;
     let prevOut = 0;
@@ -3501,8 +3690,43 @@ function applyDeliveryStyleToAudio(pcm, sampleRate, style) {
       const hp = alpha * (prevOut + x - prevIn);
       prevIn = x;
       prevOut = hp;
-      // Blend 70% high-passed + 30% dry so speaker identity remains natural while sounding hushed
-      const shaped = (hp * 0.7 + x * 0.3) * gain;
+      const shaped = (hp * 0.72 + x * 0.28) * gain;
+      out[i] = Math.max(-0.98, Math.min(0.98, shaped));
+    }
+    return out;
+  }
+
+  if (eqMode === "bright" || eqMode === "intense") {
+    // 1st-order high-shelf presence lift (~2.4 kHz for excited sparkle, ~1.8 kHz for intense punch)
+    const cutoffHz = eqMode === "intense" ? 1800 : 2400;
+    const boost = eqMode === "intense" ? 0.34 : 0.26;
+    const rc = 1 / (2 * Math.PI * cutoffHz);
+    const alpha = rc / (rc + dt);
+    let prevIn = 0;
+    let prevHp = 0;
+    for (let i = 0; i < pcm.length; i++) {
+      const x = pcm[i];
+      const hp = alpha * (prevHp + x - prevIn);
+      prevIn = x;
+      prevHp = hp;
+      let v = (x + hp * boost) * gain;
+      if (Math.abs(v) > 0.85) {
+        v = Math.sign(v) * (0.85 + 0.13 * Math.tanh((Math.abs(v) - 0.85) / 0.13));
+      }
+      out[i] = Math.max(-0.98, Math.min(0.98, v));
+    }
+    return out;
+  }
+
+  if (eqMode === "warm") {
+    // Gentle 1st-order low-pass softening (~3.2 kHz) for warm, subdued sad/melancholic delivery
+    const rc = 1 / (2 * Math.PI * 3200);
+    const alpha = dt / (rc + dt);
+    let lp = 0;
+    for (let i = 0; i < pcm.length; i++) {
+      const x = pcm[i];
+      lp = lp + alpha * (x - lp);
+      const shaped = (lp * 0.65 + x * 0.35) * gain;
       out[i] = Math.max(-0.98, Math.min(0.98, shaped));
     }
     return out;
@@ -4116,7 +4340,8 @@ self.onmessage = async (e) => {
               chunkVoice,
               chunkSpeedValue,
               blendVoice,
-              blendWeight
+              blendWeight,
+              chunkStyle
             );
           } catch (chunkErr) {
             // If WebGPU fails during shader execution, automatically fall back to fast WASM q8
@@ -4131,7 +4356,8 @@ self.onmessage = async (e) => {
                 chunkVoice,
                 chunkSpeedValue,
                 blendVoice,
-                blendWeight
+                blendWeight,
+                chunkStyle
               );
             } else {
               throw chunkErr;
